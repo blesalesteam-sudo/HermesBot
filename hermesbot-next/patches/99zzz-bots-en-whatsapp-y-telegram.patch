@@ -58,8 +58,8 @@ index 86f67d8..010733e 100644
 @@ -83,6 +84,7 @@ export function FeaturesPage() {
          </SettingsRows>
        </SettingsGroup>
-       <GruposSettings />
 +      <CanalesSettings />
+       <GruposSettings />
      </>
    );
  }

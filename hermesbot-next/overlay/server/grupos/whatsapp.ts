@@ -267,6 +267,7 @@ export function crearWhatsapp(deps: WhatsappDeps): ConectorWhatsapp {
       if (vivo) return;
       vivo = true;
       qrs = 0;
+      estado = { estado: "conectando" };
       void conectar().catch((error) => {
         estado = { estado: "error", error: `No se pudo conectar con WhatsApp: ${error instanceof Error ? error.message : String(error)}` };
         vivo = false;

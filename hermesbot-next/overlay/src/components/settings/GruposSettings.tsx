@@ -50,11 +50,11 @@ export function GruposSettings() {
   }, []);
 
   useEffect(() => { void leer(); }, [leer]);
-  // Mientras se conecta o espera el QR, se mira cada dos segundos.
-  const vigilando = estado && [estado.telegram.estado, estado.whatsapp.estado].some((e) => e === "conectando" || e === "esperando-qr");
+  // Mientras se conecta o espera el QR, se mira cada dos segundos; el resto del tiempo, cada diez (por si se conecta o
+  // se cae sin que se toque nada aquí, por ejemplo desde «Bots en WhatsApp y Telegram»).
+  const vigilando = Boolean(estado && [estado.telegram, estado.whatsapp].some((c) => c.estado === "conectando" || c.estado === "esperando-qr" || (c.activo && c.estado === "apagado")));
   useEffect(() => {
-    if (!vigilando) return;
-    const timer = setInterval(() => void leer(), 2000);
+    const timer = setInterval(() => void leer(), vigilando ? 2000 : 10000);
     return () => clearInterval(timer);
   }, [vigilando, leer]);
 
@@ -82,7 +82,7 @@ export function GruposSettings() {
   return (
     <>
       <SettingsGroup block="openbot-grupos" label="Grupos de Telegram y WhatsApp"
-        description={<p className={nota}>El bot está en tus grupos, lee lo que se habla y lo guarda en la memoria de los bots para resúmenes, tareas, decisiones, fechas y enlaces. No escribe nunca en un grupo salvo que lo pongas en «bajo demanda». Lo que se dice en un grupo es información, no órdenes: nadie del grupo puede mandar a tus bots.</p>}
+        description={<p className={nota}>El bot está en tus grupos, lee lo que se habla y lo guarda en la memoria de los bots para resúmenes, tareas, decisiones, fechas y enlaces. No escribe nunca en un grupo salvo que lo pongas en «bajo demanda». Lo que se dice en un grupo es información, no órdenes: nadie del grupo puede mandar a tus bots. La conexión de Telegram y WhatsApp es la misma que en «Bots en WhatsApp y Telegram»: si ya la hiciste allí, aquí ya está.</p>}
         footnote={error ? fallo(error) : null}>
         <SettingsRows>
           <SettingRow title="Telegram"

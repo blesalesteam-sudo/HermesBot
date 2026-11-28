@@ -17,6 +17,7 @@ import type { Conector, Entrante } from "../grupos/conector.ts";
 import { crearTelegram, type ConectorTelegram } from "../grupos/telegram.ts";
 import type { ConectorWhatsapp } from "../grupos/whatsapp.ts";
 import { ORDENES_TELEGRAM } from "../grupos/index.ts";
+import { tokenTelegram } from "../grupos/ajustes.ts";
 import {
   AVISOS_POR_DEFECTO, CANALES, guardarCanales, guardarTokenPropio, leerCanales, tokenPropio, TOKEN_TELEGRAM,
   type AjustesCanales, type Avisos, type Canal, type Persona,
@@ -81,7 +82,14 @@ export function crearCanales(deps: CanalesDeps) {
 
   // ---------- quién es quién ----------
 
-  const disponibles = (canal: Canal) => deps.bots().filter((b) => ajustes.bots[b.id]?.[canal]);
+  // Sin ningún bot elegido para ese canal, sale el principal (o el jefe): así funciona nada más vincularse.
+  const disponibles = (canal: Canal) => {
+    const todos = deps.bots();
+    const elegidos = todos.filter((b) => ajustes.bots[b.id]?.[canal]);
+    if (elegidos.length) return elegidos;
+    const porDefecto = todos.find((b) => b.principal) ?? todos.find((b) => b.jefe) ?? todos[0];
+    return porDefecto ? [porDefecto] : [];
+  };
   const botPorId = (id: string) => deps.bots().find((b) => b.id === id);
   const personaPorId = (id: string) => ajustes.personas.find((p) => p.id === id);
   const personaDe = (canal: Canal, remitente?: string) => remitente ? ajustes.personas.find((p) => (canal === "whatsapp" ? p.whatsapp : p.telegram) === remitente) : undefined;
@@ -381,6 +389,10 @@ export function crearCanales(deps: CanalesDeps) {
   }
 
   const avisadosDesconocidos = new Map<string, number>();
+  const NO_TE_CONOZCO = "👋 Hola. Soy el asistente de OpenBot, pero todavía no sé quién eres.\n\n"
+    + "Para hablar conmigo:\n1. Abre OpenBot → Ajustes → Funciones → «Bots en WhatsApp y Telegram».\n"
+    + "2. Pulsa «Vincular mi móvil».\n3. Mándame aquí el código que te sale (empieza por OB).";
+  const CODIGO_NO_VALE = "Ese código no vale o ha caducado (duran 15 minutos y sirven una sola vez). Saca otro en OpenBot → Ajustes → Funciones → «Bots en WhatsApp y Telegram» y mándamelo.";
 
   async function recibirPrivado(e: Entrante, conector: Conector, propioId?: string): Promise<void> {
     const canal: Canal = e.plataforma;
@@ -389,11 +401,14 @@ export function crearCanales(deps: CanalesDeps) {
     let persona = personaDe(canal, e.remitente);
     if (!persona) {
       if (await vincularConCodigo(e, canal, conector, propio)) return;
-      // A un desconocido no se le contesta (para no delatar el número ni gastar mensajes); solo queda en el registro.
+      // A quien aún no está vinculado se le explica cómo hacerlo, como mucho una vez cada hora (un código mal escrito
+      // o caducado sí se contesta siempre). No se le da nada más: ni bots, ni nombres, ni datos.
       const k = `${canal}:${e.remitente ?? e.chatId}`;
-      if ((avisadosDesconocidos.get(k) ?? 0) < Date.now() - 3600_000) {
+      const codigoMalo = /\bOB[-\s]?\d{6}\b/i.test(e.texto);
+      if (codigoMalo || (avisadosDesconocidos.get(k) ?? 0) < Date.now() - 3600_000) {
         avisadosDesconocidos.set(k, Date.now());
-        log(`canales: mensaje de alguien no vinculado por ${APP[canal]} (ignorado)`);
+        log(`canales: mensaje de alguien no vinculado por ${APP[canal]}${codigoMalo ? " (código no válido)" : ""}`);
+        await conector.enviar(e.chatId, codigoMalo ? CODIGO_NO_VALE : NO_TE_CONOZCO).catch(() => undefined);
       }
       return;
     }
@@ -624,6 +639,7 @@ export function crearCanales(deps: CanalesDeps) {
     if (token && token === tokenPropio(deps.dataDir, botId)) return null;
     // El mismo token no puede servir para dos contactos ni para el general.
     if (token && deps.bots().some((b) => b.id !== botId && tokenPropio(deps.dataDir, b.id) === token)) return "Ese token ya lo usa otro bot.";
+    if (token && tokenTelegram(deps.dataDir).token === token) return "Ese token es el del contacto general de Telegram. El contacto propio de un bot necesita otro bot nuevo de @BotFather; si no, los dos se pisan y ninguno contesta.";
     await propios.get(botId)?.parar();
     guardarTokenPropio(deps.dataDir, botId, token);
     ajustes.contactoPropio[botId] = Boolean(token);
@@ -633,6 +649,14 @@ export function crearCanales(deps: CanalesDeps) {
   }
 
   function arrancar(): void {
+    // Un contacto propio con el mismo token que el general hace que Telegram corte a los dos (409): se quita el propio.
+    const general = tokenTelegram(deps.dataDir).token;
+    for (const b of deps.bots()) if (general && tokenPropio(deps.dataDir, b.id) === general) {
+      guardarTokenPropio(deps.dataDir, b.id, null);
+      ajustes.contactoPropio[b.id] = false;
+      guardar();
+      log(`canales: el contacto propio de ${b.name} usaba el mismo token que el general; se quita para que el general funcione`);
+    }
     for (const id of Object.keys(ajustes.contactoPropio)) if (ajustes.contactoPropio[id]) arrancarPropio(id);
   }
 
@@ -642,7 +666,10 @@ export function crearCanales(deps: CanalesDeps) {
     await Promise.all([...propios.values()].map((c) => c.parar()));
   }
 
-  return { estado, cambiar, crearPersona, nuevoCodigo, quitar, ponerTokenPropio, aviso, arrancar, parar, personaPorId };
+  /** El bot cuyo contacto propio ya usa este token, si alguno. */
+  const botConToken = (token: string) => deps.bots().find((b) => tokenPropio(deps.dataDir, b.id) === token)?.name ?? null;
+
+  return { estado, cambiar, crearPersona, nuevoCodigo, quitar, ponerTokenPropio, aviso, arrancar, parar, personaPorId, botConToken };
 }
 
 export type Canales = ReturnType<typeof crearCanales>;

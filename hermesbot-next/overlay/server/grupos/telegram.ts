@@ -195,6 +195,7 @@ export function crearTelegram(deps: TelegramDeps): ConectorTelegram {
       if (vivo) return;
       vivo = true;
       yo = null;
+      estado = { estado: "conectando" };
       bucle = correr().finally(() => { if (!vivo) estado = { estado: "apagado" }; vivo = false; });
     },
     async parar() {

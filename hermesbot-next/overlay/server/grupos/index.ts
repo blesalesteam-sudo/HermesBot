@@ -11,6 +11,7 @@ import { MAX_RESPUESTA, type Conector, type Entrante, type EstadoConector } from
 import { claveDe, crearRegistro } from "./registro.ts";
 import { crearTelegram } from "./telegram.ts";
 import { crearWhatsapp } from "./whatsapp.ts";
+import { tokenPropio } from "../canales/ajustes.ts";
 
 export interface GruposDeps {
   dataDir: string;
@@ -206,10 +207,14 @@ export function crearGrupos(deps: GruposDeps) {
   async function ponerToken(token: string | null): Promise<string | null> {
     if (token !== null && !TOKEN_TELEGRAM.test(token)) return "Ese token no tiene la forma de los de BotFather (números, dos puntos y letras).";
     if (tokenTelegram(deps.dataDir).deEntorno) return "El token viene de la variable OPENBOT_TELEGRAM_TOKEN del servidor; cámbialo allí.";
+    // Un bot de BotFather solo admite un lector: si ya es el contacto propio de un bot, los dos se pisarían.
+    const ocupadoPor = token ? deps.bots().find((b) => tokenPropio(deps.dataDir, b.id) === token) : undefined;
+    if (ocupadoPor) return `Ese token ya es el contacto propio de «${ocupadoPor.name}». Para el contacto general crea otro bot nuevo en @BotFather.`;
     await telegram.parar();
     guardarTokenTelegram(deps.dataDir, token);
-    if (!token) ajustes.telegram.activo = false;
-    else if (ajustes.telegram.activo) telegram.arrancar();
+    // Guardar el token ya conecta: no hace falta encender nada más.
+    ajustes.telegram.activo = Boolean(token);
+    if (token) telegram.arrancar();
     guardarYa();
     return null;
   }
