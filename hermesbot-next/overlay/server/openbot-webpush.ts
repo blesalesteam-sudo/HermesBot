@@ -199,8 +199,8 @@ export function createOpenbotWebPush(deps: OpenbotWebPushDeps) {
           "Content-Type": "application/octet-stream",
           TTL: "86400",
           Urgency: urgency,
-          // Avisos del mismo bot se sustituyen en el servicio push si el aparato estaba apagado.
-          ...(typeof payload.tag === "string" ? { Topic: String(payload.tag).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) } : {}),
+          // Sin cabecera Topic: Apple la rechaza (BadWebPushTopic). Los avisos de un mismo bot se sustituyen igualmente
+          // en el aparato, por su `tag` (public/openbot-sw.js).
         },
         body,
         signal: AbortSignal.timeout(15_000),
