@@ -1,0 +1,29 @@
+# Decisiones
+
+## 2026-11-28 — Carril ASDD para la ventana del Mac
+
+Opciones: contestar sin escribir; un documento corto (FTD); la cadena larga (ASDD).
+
+Se usa ASDD. El cambio decide si la respuesta sale de la suscripción personal o de una clave, y si la página puede tocar el Mac. rsc, al instalarse, ya marcó autenticación como señal de complejidad.
+
+## 2026-11-28 — El código de la ventana se queda
+
+Opciones: borrar lo escrito antes de rsc y empezarlo otra vez; dejarlo y medirlo con el contrato.
+
+Se deja. La spec y el plan se escribieron después y dicen dónde está cada pieza. Dani aún no ha aprobado la spec.
+
+## 2026-11-28 — Claude por la sesión del Mac, no por una clave
+
+Opciones: pedir `ANTHROPIC_API_KEY`; usar el Agent SDK apoyado en el `claude` que ya está instalado y con sesión.
+
+Se usa el SDK (`@anthropic-ai/claude-agent-sdk` 0.3.332) y, si está, el ejecutable `claude` del Mac. Si hay clave en el entorno, se avisa y no se esconde: Claude la usaría en vez de la suscripción. Si no hay `claude` o no hay sesión, la pantalla dice el comando.
+
+## 2026-11-28 — Hermes no se borra
+
+Opciones: quitar el motor de la web; dejarlo como segunda opción.
+
+Se deja en Ajustes. Si en el Mac no está, la ventana lo explica. La web no cambia de cerebro.
+
+## 2026-11-28 — Sin emoji, sin sync, sin permisos de git automáticos
+
+Pedido de Dani al instalar rsc 4.2.1: `rsc git-permissions off`, `rsc knowledge-sync off`, y los archivos `.rsc/.no-gitmoji` y `.rsc/.no-auto-update`. La carpeta `.rsc/` no viaja en git (el propio rsc la ignora); `.rsc.json` sí, y ahí quedan `gitPermissions: false` y los opt-out de emoji, knowledge-sync y trunk-open.

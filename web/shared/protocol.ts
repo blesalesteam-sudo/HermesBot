@@ -214,6 +214,29 @@ export interface PendingRequest {
 
 export type HermesState = 'connected' | 'connecting' | 'offline' | 'demo'
 
+/** Motor de la app de escritorio. La web no lo usa. */
+export type EngineId = 'claude-code' | 'hermes' | 'simulado'
+
+export interface EngineChoice {
+  id: EngineId
+  label: string
+  /** Una frase: qué es y si está listo. */
+  detail: string
+  ready: boolean
+}
+
+/** Estado del motor, para enseñarlo en el chat y en Ajustes. */
+export interface EngineInfo {
+  id: EngineId
+  label: string
+  /** Texto en español. Si falta Claude o la sesión, incluye el comando para arreglarlo. */
+  detail: string
+  ready: boolean
+  /** Hay ANTHROPIC_API_KEY: Claude la usaría en vez de la suscripción. */
+  apiKeyWarning?: string
+  choices: EngineChoice[]
+}
+
 export interface Snapshot {
   me: User
   users: User[]
@@ -228,6 +251,8 @@ export interface Snapshot {
   history?: ChatSummary[]
   /** La conexión viene de un widget incrustado: solo ve un bot. */
   embedded?: boolean
+  /** Solo la app de escritorio: qué motor está escribiendo. */
+  engine?: EngineInfo
 }
 
 export type ServerEvent =
@@ -259,6 +284,8 @@ export type ServerEvent =
   | { t: 'chat'; chat: ChatSummary & { messages: ChatMessage[] } }
   | { t: 'backups'; list: BackupInfo[]; auto: boolean }
   | { t: 'widgets'; widgets: Widget[] }
+  /** La app de escritorio cambió de motor o terminó de comprobarlo. */
+  | { t: 'engine'; info: EngineInfo }
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
@@ -316,3 +343,5 @@ export type ClientCommand =
   | { t: 'widget.delete'; id: string }
   | { t: 'backup.list' }
   | { t: 'backup.auto'; on: boolean }
+  /** App de escritorio: elegir el motor (Claude Code, Hermes o el simulado). */
+  | { t: 'engine.set'; id: EngineId }

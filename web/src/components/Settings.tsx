@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { USER_COLORS } from '../../shared/defaults'
-import type { Bot, ClientCommand, ModelProvider, SignIn, User } from '../../shared/protocol'
+import type { Bot, ClientCommand, EngineId, ModelProvider, SignIn, User } from '../../shared/protocol'
 import { fileSize, shortWhen } from '../lib/format'
 import { canInstall, install, isInstalled, notifyBlocked, notifyOn, notifySupported, onInstallChange, setNotify } from '../lib/notify'
 import type { ClientState } from '../lib/store'
@@ -13,7 +13,7 @@ import { IconBack, IconDownload, IconMoon, IconPlus, IconSun, IconTrash, IconX }
 
 declare const __DEMO__: boolean
 
-export type Section = 'perfil' | 'usuarios' | 'bots' | 'modelo' | 'apps' | 'widgets' | 'capturador' | 'capacidades' | 'avisos' | 'copias' | 'estado' | 'apariencia'
+export type Section = 'perfil' | 'usuarios' | 'bots' | 'motor' | 'modelo' | 'apps' | 'widgets' | 'capturador' | 'capacidades' | 'avisos' | 'copias' | 'estado' | 'apariencia'
 
 interface Props {
   state: ClientState
@@ -308,6 +308,7 @@ function ModelSection({ state, send }: { state: ClientState; send: Props['send']
     <>
       <h3>Inteligencia</h3>
       <p className="settings-sub">El modelo es el motor con el que piensan los bots. Primero se conecta una cuenta y después se elige qué modelo usa cada bot.</p>
+      {state.engine && <p className="settings-sub">En el escritorio el motor se cambia en Ajustes → Motor. Claude Code usa tu suscripción: no hace falta pegar una clave.</p>}
 
       <div className="now-card">
         <Badge name={teamName || '?'} size={40} />
@@ -423,7 +424,7 @@ function StatusSection({ state, send }: { state: ClientState; send: Props['send'
   const lastBackup = state.backups?.list[0]
   const working = state.bots.filter(b => (state.status[b.id]?.state ?? 'idle') !== 'idle')
   const rows: [string, string, 'ok' | 'warn' | 'bad'][] = [
-    ['Hermes (el cerebro)', ok ? 'Conectado y respondiendo' : state.hermes === 'connecting' ? 'Conectando…' : `Sin conexión${state.hermesDetail ? `: ${state.hermesDetail}` : ''}`, ok ? 'ok' : state.hermes === 'connecting' ? 'warn' : 'bad'],
+    [state.engine ? 'Motor de IA' : 'Hermes (el cerebro)', ok ? (state.engine ? `${state.engine.label}: listo` : 'Conectado y respondiendo') : state.hermes === 'connecting' ? 'Comprobando…' : `Sin conexión${state.hermesDetail ? `: ${state.hermesDetail}` : ''}`, ok ? 'ok' : state.hermes === 'connecting' ? 'warn' : 'bad'],
     ['Modelo de IA', state.model?.model ? state.model.model : state.model ? 'Sin elegir. Ve a Conexiones → Inteligencia.' : 'Comprobando…', state.model?.model ? 'ok' : state.model ? 'bad' : 'warn'],
     ['Bots', working.length ? `${working.map(b => b.name).join(', ')} ${working.length === 1 ? 'está trabajando' : 'están trabajando'}` : `${state.bots.length} en reposo`, 'ok'],
     ['Equipo', `${state.online.length} de ${state.users.length} en línea`, 'ok'],
@@ -541,6 +542,42 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
   )
 }
 
+function EngineSection({ state, send }: { state: ClientState; send: Props['send'] }) {
+  const info = state.engine
+
+  if (!info) {
+    return <p className="rp-empty small">El motor solo se elige en la app de escritorio.</p>
+  }
+
+  const pick = (id: EngineId) => {
+    if (id !== info.id) send({ t: 'engine.set', id })
+  }
+
+  return (
+    <>
+      <h3>Motor</h3>
+      <p className="settings-sub">Quién escribe las respuestas. Se guarda en este Mac. Claude Code es el de tu suscripción; Hermes es el de la web.</p>
+      <div className="rows">
+        {info.choices.map(choice => (
+          <div key={choice.id} className="set-row">
+            <span className={`state-dot ${choice.ready ? 'ok' : 'bad'}`} aria-hidden="true" />
+            <div className="set-row-text">
+              <span>{choice.label}{info.id === choice.id && <i className="tag ok">En uso</i>}</span>
+              <small>{choice.detail}</small>
+            </div>
+            {info.id !== choice.id && <button className="btn small" onClick={() => pick(choice.id)}>Usar</button>}
+          </div>
+        ))}
+      </div>
+      {info.apiKeyWarning && <p className="login-error" role="alert">{info.apiKeyWarning}</p>}
+      {!info.ready && <pre className="engine-banner">{info.detail}</pre>}
+      <div className="form-actions">
+        <button className="btn" onClick={() => send({ t: 'hermes.retry' })}>Comprobar otra vez</button>
+      </div>
+    </>
+  )
+}
+
 export function Settings({ state, send, theme, onTheme, onClose, initial = 'perfil' }: Props) {
   const [section, setSection] = useState<Section>(initial)
   const [editUser, setEditUser] = useState<string | 'new' | null>(null)
@@ -561,7 +598,13 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
   const nav: [string, [Section, string][]][] = [
     ['Tú', [['perfil', 'Mi perfil'], ['avisos', 'Avisos y app'], ['apariencia', 'Apariencia']]],
     ['Equipo', [['usuarios', 'Usuarios'], ['bots', 'Bots']]],
-    ['Conexiones', [...(admin ? [['modelo', 'Inteligencia'] as [Section, string]] : []), ['apps', 'Aplicaciones'], ...(admin ? [['widgets', 'Widgets'], ['capturador', 'Capturador']] as [Section, string][] : []), ['capacidades', 'Capacidades']]],
+    ['Conexiones', [
+      ...(state.engine ? [['motor', 'Motor'] as [Section, string]] : []),
+      ...(admin ? [['modelo', 'Inteligencia'] as [Section, string]] : []),
+      ['apps', 'Aplicaciones'],
+      ...(admin ? [['widgets', 'Widgets'], ['capturador', 'Capturador']] as [Section, string][] : []),
+      ['capacidades', 'Capacidades']
+    ]],
     ...(admin ? [['Sistema', [['estado', 'Estado'], ['copias', 'Copias']]] as [string, [Section, string][]]] : [])
   ]
   const userBeingEdited = editUser && editUser !== 'new' ? state.users.find(u => u.id === editUser) ?? null : null
@@ -664,6 +707,7 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
             </>
           ))}
 
+          {section === 'motor' && <EngineSection state={state} send={send} />}
           {section === 'modelo' && <ModelSection state={state} send={send} />}
           {section === 'apps' && <AppsSection state={state} send={send} />}
           {section === 'widgets' && admin && <WidgetsSection state={state} send={send} />}

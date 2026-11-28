@@ -124,6 +124,8 @@ button:disabled { cursor: default; }
 .bot-pill { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 7px; border-radius: 999px; border: 1px solid var(--edge); background: var(--composer); font-size: 14px; font-weight: 500; box-shadow: 0 2px 10px #00000014; }
 .bot-pill:hover { background: color-mix(in srgb, var(--ink) 5%, var(--composer)); }
 .conn-chip { font-size: 12px; line-height: 16px; padding: 6px 12px; border-radius: 999px; background: var(--composer); border: 1px solid var(--edge); color: var(--ink-2); white-space: nowrap; box-shadow: 0 2px 10px #00000014; }
+.engine-banner { margin: 8px 16px 0; padding: 12px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--edge); color: var(--ink); font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; }
+.engine-banner.warn { border-color: var(--warning); }
 
 .transcript { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
 .transcript-inner { max-width: 940px; margin: 0 auto; padding: 64px 20px 10px; display: flex; flex-direction: column; }

@@ -63,3 +63,33 @@ export function connectLive(onEvent: (ev: ServerEvent) => void, onState: (open: 
     }
   }
 }
+
+/**
+ * App de escritorio: el mismo protocolo, pero por el puente de Electron
+ * (contextIsolation, sin Node en la ventana). El proceso principal guarda
+ * el estado y lo devuelve al conectar, así no se pierde el primer mensaje.
+ */
+export function connectDesktop(onEvent: (ev: ServerEvent) => void): Connection {
+  const api = window.hermesDesktop
+
+  if (!api) {
+    throw new Error('Esta ventana no es la app de escritorio.')
+  }
+
+  const queue: ServerEvent[] = []
+  let ready = false
+  const off = api.onEvent(ev => {
+    if (!ready) queue.push(ev)
+    else onEvent(ev)
+  })
+
+  onEvent({ t: 'hello', snapshot: api.snapshot() })
+  ready = true
+
+  for (const ev of queue.splice(0)) onEvent(ev)
+
+  return {
+    send(cmd) { api.send(cmd) },
+    close() { off() }
+  }
+}

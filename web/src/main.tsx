@@ -11,7 +11,7 @@ declare const __DEMO__: boolean
 const embedded = !__DEMO__ && location.pathname === '/embed'
 
 // La app instalable y los avisos necesitan este pequeño ayudante del navegador.
-if (!__DEMO__ && !embedded && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+if (!__DEMO__ && !embedded && !window.hermesDesktop && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => undefined))
 }
 

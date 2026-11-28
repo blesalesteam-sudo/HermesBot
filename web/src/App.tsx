@@ -10,7 +10,7 @@ import { Palette, type PaletteAction } from './components/Palette'
 import { RightPanel } from './components/RightPanel'
 import { type Section, Settings } from './components/Settings'
 import { Sidebar } from './components/Sidebar'
-import { type Connection, connectLive } from './lib/connection'
+import { type Connection, connectDesktop, connectLive } from './lib/connection'
 import { connectDemo, DEMO_USERS } from './lib/demo'
 import { notifyFor, refreshPush } from './lib/notify'
 import { type ClientState, reduce } from './lib/store'
@@ -70,7 +70,7 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
-    if (__DEMO__) { return }
+    if (__DEMO__ || window.hermesDesktop) { return }
     fetch('/api/me')
       .then(async r => setAuth(r.ok ? 'in' : (await r.json().catch(() => ({}))).setup ? 'setup' : 'out'))
       .catch(() => setAuth('out'))
@@ -82,7 +82,9 @@ export function App() {
       dispatch(ev)
     }
 
-    if (__DEMO__ && demoUser) {
+    if (window.hermesDesktop) {
+      conn.current = connectDesktop(onEvent)
+    } else if (__DEMO__ && demoUser) {
       conn.current = connectDemo(demoUser, onEvent)
     } else if (!__DEMO__ && auth === 'in') {
       conn.current = connectLive(onEvent, open => {
@@ -195,6 +197,12 @@ export function App() {
   }, [])
 
   const logout = async () => {
+    if (window.hermesDesktop) {
+      setToast({ text: 'En el escritorio no hay sesión que cerrar: las conversaciones se quedan en este Mac.' })
+
+      return
+    }
+
     if (__DEMO__) {
       setDemoUser(null)
       dispatch({ t: 'hermes', state: 'demo' })
@@ -210,7 +218,7 @@ export function App() {
     return <Login demoUsers={DEMO_USERS} onDemoPick={setDemoUser} />
   }
 
-  if (!__DEMO__ && (auth === 'out' || auth === 'setup')) {
+  if (!__DEMO__ && !window.hermesDesktop && (auth === 'out' || auth === 'setup')) {
     return <Login setup={auth === 'setup'} onLoggedIn={() => setAuth('in')} />
   }
 
@@ -233,7 +241,7 @@ export function App() {
     { id: 'history', label: 'Conversaciones anteriores', hint: bot.name, icon: <IconHistory width={17} height={17} />, run: () => setHistoryOpen(true) },
     { id: 'theme', label: theme === 'dark' ? 'Pasar a modo claro' : 'Pasar a modo oscuro', icon: theme === 'dark' ? <IconSun width={17} height={17} /> : <IconMoon width={17} height={17} />, run: toggleTheme },
     { id: 'panel', label: panelOpen ? 'Cerrar el panel de detalles' : 'Abrir el panel de detalles', hint: 'Actividad, rutinas y biblioteca', icon: <IconPanel width={17} height={17} />, run: togglePanel },
-    { id: 'ia', label: 'Cuentas y modelos de IA', hint: 'Inteligencia', icon: <IconGear width={17} height={17} />, run: () => setSettings('modelo') },
+    { id: 'ia', label: 'Cuentas y modelos de IA', hint: 'Inteligencia', icon: <IconGear width={17} height={17} />, run: () => setSettings(state.engine ? 'motor' : 'modelo') },
     { id: 'settings', label: 'Ajustes', hint: 'Perfil, equipo, conexiones y copias', icon: <IconGear width={17} height={17} />, run: () => setSettings('perfil') },
     { id: 'apps', label: 'Conectar aplicaciones', hint: 'Telegram, Notion y más', icon: <IconApps width={17} height={17} />, run: () => setSettings('apps') },
     { id: 'logout', label: 'Cerrar sesión', icon: <IconLogout width={17} height={17} />, run: () => void logout() }
