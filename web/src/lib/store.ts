@@ -137,6 +137,9 @@ export function reduce(state: ClientState | null, ev: ServerEvent): ClientState 
 
     case 'hermes':
       return { ...state, hermes: ev.state, hermesDetail: ev.detail }
+
+    case 'engine':
+      return { ...state, engine: ev.info }
   }
 
   return state

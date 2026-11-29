@@ -54,6 +54,11 @@ El archivo contiene vuestras claves: guárdalo en un sitio seguro.
 Si el chat dice "Conectando con Hermes…" durante más de un minuto, revisa que la clave interna
 coincide en los dos servicios y que `HERMES_CORE_URL` es `ws://hermes-core.railway.internal:8080/gateway`.
 
+## App de escritorio (Mac)
+
+La misma interfaz, en una ventana, usando la suscripción de Claude Code de Dani
+(sin clave de pago por uso). Cómo instalarla y abrirla: [README-ESCRITORIO.md](README-ESCRITORIO.md).
+
 ## Probar en tu ordenador
 
 ```bash

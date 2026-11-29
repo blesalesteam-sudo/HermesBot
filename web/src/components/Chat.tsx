@@ -245,8 +245,9 @@ export function Chat({ state, bot, send, onTogglePanel, onBack, onOpenHistory, o
         </button>
         <span className="chat-float-spacer right">
           {state.hermes === 'demo' && <span className="conn-chip demo">Vista previa</span>}
-          {state.hermes === 'connecting' && <span className="conn-chip" title={state.hermesDetail}>Conectando con Hermes…</span>}
-          {state.hermes === 'offline' && <span className="conn-chip" title={state.hermesDetail}>Hermes no responde</span>}
+          {state.hermes === 'connected' && state.engine && <span className="conn-chip" title={state.engine.detail}>{state.engine.label}</span>}
+          {state.hermes === 'connecting' && <span className="conn-chip" title={state.hermesDetail}>{state.engine ? 'Comprobando el motor…' : 'Conectando con Hermes…'}</span>}
+          {state.hermes === 'offline' && <span className="conn-chip" title={state.hermesDetail}>{state.engine ? 'Motor sin sesión' : 'Hermes no responde'}</span>}
           {state.embedded ? (
             onClose && <button className="round-btn" onClick={onClose} aria-label="Cerrar" title="Cerrar"><IconX width={17} height={17} /></button>
           ) : (
@@ -257,6 +258,13 @@ export function Chat({ state, bot, send, onTogglePanel, onBack, onOpenHistory, o
           )}
         </span>
       </div>
+
+      {state.engine && (!state.engine.ready || state.engine.apiKeyWarning) && (
+        <div className={`engine-banner${state.engine.ready ? ' warn' : ''}`} role="status">
+          {!state.engine.ready && state.engine.detail}
+          {state.engine.apiKeyWarning && (state.engine.ready ? state.engine.apiKeyWarning : `\n\n${state.engine.apiKeyWarning}`)}
+        </div>
+      )}
 
       <div
         className="transcript"

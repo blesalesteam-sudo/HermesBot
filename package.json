@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "scripts": {
+    "electron:dev": "npm --prefix desktop install && npm --prefix desktop run electron:dev",
+    "electron:build": "npm --prefix desktop install && npm --prefix desktop run electron:build"
+  }
+}

@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { USER_COLORS } from '../../shared/defaults'
-import type { Bot, ClientCommand, ModelProvider, SignIn, User } from '../../shared/protocol'
+import type { Bot, ClientCommand, EngineId, ModelProvider, SignIn, User } from '../../shared/protocol'
 import { fileSize, shortWhen } from '../lib/format'
+import { api } from '../lib/connection'
 import { canInstall, install, isInstalled, notifyBlocked, notifyOn, notifySupported, onInstallChange, setNotify } from '../lib/notify'
 import type { ClientState } from '../lib/store'
 import { Avatar } from './Avatar'
@@ -13,7 +14,7 @@ import { IconBack, IconDownload, IconMoon, IconPlus, IconSun, IconTrash, IconX }
 
 declare const __DEMO__: boolean
 
-export type Section = 'perfil' | 'usuarios' | 'bots' | 'modelo' | 'apps' | 'widgets' | 'capturador' | 'capacidades' | 'avisos' | 'copias' | 'estado' | 'apariencia'
+export type Section = 'perfil' | 'usuarios' | 'bots' | 'motor' | 'modelo' | 'apps' | 'widgets' | 'capturador' | 'capacidades' | 'avisos' | 'copias' | 'estado' | 'apariencia'
 
 interface Props {
   state: ClientState
@@ -308,6 +309,7 @@ function ModelSection({ state, send }: { state: ClientState; send: Props['send']
     <>
       <h3>Inteligencia</h3>
       <p className="settings-sub">El modelo es el motor con el que piensan los bots. Primero se conecta una cuenta y después se elige qué modelo usa cada bot.</p>
+      {state.engine && <p className="settings-sub">Esto es la Inteligencia de la web. En este Mac, sin servidor, quién responde se elige en Ajustes → Motor: al abrir es Hermes. Al conectar el servidor, esta sección habla con él igual que la web.</p>}
 
       <div className="now-card">
         <Badge name={teamName || '?'} size={40} />
@@ -423,7 +425,7 @@ function StatusSection({ state, send }: { state: ClientState; send: Props['send'
   const lastBackup = state.backups?.list[0]
   const working = state.bots.filter(b => (state.status[b.id]?.state ?? 'idle') !== 'idle')
   const rows: [string, string, 'ok' | 'warn' | 'bad'][] = [
-    ['Hermes (el cerebro)', ok ? 'Conectado y respondiendo' : state.hermes === 'connecting' ? 'Conectando…' : `Sin conexión${state.hermesDetail ? `: ${state.hermesDetail}` : ''}`, ok ? 'ok' : state.hermes === 'connecting' ? 'warn' : 'bad'],
+    [state.engine ? 'Motor de IA' : 'Hermes (el cerebro)', ok ? (state.engine ? `${state.engine.label}: listo` : 'Conectado y respondiendo') : state.hermes === 'connecting' ? 'Comprobando…' : `Sin conexión${state.hermesDetail ? `: ${state.hermesDetail}` : ''}`, ok ? 'ok' : state.hermes === 'connecting' ? 'warn' : 'bad'],
     ['Modelo de IA', state.model?.model ? state.model.model : state.model ? 'Sin elegir. Ve a Conexiones → Inteligencia.' : 'Comprobando…', state.model?.model ? 'ok' : state.model ? 'bad' : 'warn'],
     ['Bots', working.length ? `${working.map(b => b.name).join(', ')} ${working.length === 1 ? 'está trabajando' : 'están trabajando'}` : `${state.bots.length} en reposo`, 'ok'],
     ['Equipo', `${state.online.length} de ${state.users.length} en línea`, 'ok'],
@@ -466,7 +468,7 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
     setError('')
 
     try {
-      const res = await fetch('/api/restore', { method: 'POST', headers: { 'content-type': 'application/gzip' }, body: file })
+      const res = await fetch(api('/api/restore'), { method: 'POST', headers: { 'content-type': 'application/gzip' }, body: file })
 
       if (!res.ok) {
         setError(((await res.json().catch(() => ({}))) as { error?: string }).error || 'No pude restaurar la copia.')
@@ -494,7 +496,7 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
           </div>
           {__DEMO__
             ? <button className="btn small" disabled>Descargar</button>
-            : <a className="btn small" href="/api/backup" download><IconDownload width={14} height={14} /> Descargar</a>}
+            : <a className="btn small" href={api('/api/backup')} download><IconDownload width={14} height={14} /> Descargar</a>}
         </div>
         <label className="set-row">
           <div className="set-row-text">
@@ -514,7 +516,7 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
                 <span>{new Date(b.ts).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' })}</span>
                 <small>{fileSize(b.size)} · {shortWhen(b.ts)}</small>
               </div>
-              {!__DEMO__ && <a className="btn small" href={`/api/backup/${encodeURIComponent(b.name)}`} download>Descargar</a>}
+              {!__DEMO__ && <a className="btn small" href={api(`/api/backup/${encodeURIComponent(b.name)}`)} download>Descargar</a>}
             </div>
           ))}
         </div>
@@ -541,6 +543,86 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
   )
 }
 
+function WebOnly({ title }: { title: string }) {
+  return (
+    <>
+      <h3>{title}</h3>
+      <p className="settings-sub">Esto solo está en la web, cuando la ventana está conectada al servidor compartido. En este Mac, sin servidor, no se usa.</p>
+    </>
+  )
+}
+
+function ServerSection() {
+  const [url, setUrl] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const desktop = window.hermesDesktop
+
+  if (!desktop) return null
+
+  return (
+    <>
+      <h3>Servidor compartido</h3>
+      <p className="settings-sub">Para ver el mismo chat que Ezequiel. Cada uno entra con su usuario. El motor es el del servidor, el de la web: Hermes con la suscripción de OpenAI. Sin esto, la ventana se queda en este Mac.</p>
+      <form className="form" onSubmit={e => {
+        e.preventDefault()
+        setBusy(true)
+        setError('')
+        void desktop.serverConnect({ url, username, password }).then(result => {
+          if (!result.ok) { setError(result.error); setBusy(false); return }
+          location.reload()
+        })
+      }}>
+        <Field label="Dirección del servidor"><input value={url} onChange={e => setUrl(e.target.value)} placeholder="https://tu-hermesbot.up.railway.app" autoComplete="off" /></Field>
+        <Field label="Usuario"><input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" /></Field>
+        <Field label="Contraseña"><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" /></Field>
+        {error && <p className="login-error" role="alert">{error}</p>}
+        <div className="form-actions">
+          <button className="btn btn-primary" disabled={busy || !url.trim() || !username.trim() || !password}>Entrar al servidor</button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function EngineSection({ state, send }: { state: ClientState; send: Props['send'] }) {
+  const info = state.engine
+
+  if (!info) {
+    return <p className="rp-empty small">El motor solo se elige en la app de escritorio.</p>
+  }
+
+  const pick = (id: EngineId) => {
+    if (id !== info.id) send({ t: 'engine.set', id })
+  }
+
+  return (
+    <>
+      <h3>Motor</h3>
+      <p className="settings-sub">Quién escribe las respuestas en este Mac. Al abrir es Hermes, el mismo que la web. Claude Code y el de prueba son alternativas.</p>
+      <div className="rows">
+        {info.choices.map(choice => (
+          <div key={choice.id} className="set-row">
+            <span className={`state-dot ${choice.ready ? 'ok' : 'bad'}`} aria-hidden="true" />
+            <div className="set-row-text">
+              <span>{choice.label}{info.id === choice.id && <i className="tag ok">En uso</i>}</span>
+              <small>{choice.detail}</small>
+            </div>
+            {info.id !== choice.id && <button className="btn small" onClick={() => pick(choice.id)}>Usar</button>}
+          </div>
+        ))}
+      </div>
+      {info.apiKeyWarning && <p className="login-error" role="alert">{info.apiKeyWarning}</p>}
+      {!info.ready && <pre className="engine-banner">{info.detail}</pre>}
+      <div className="form-actions">
+        <button className="btn" onClick={() => send({ t: 'hermes.retry' })}>Comprobar otra vez</button>
+      </div>
+    </>
+  )
+}
+
 export function Settings({ state, send, theme, onTheme, onClose, initial = 'perfil' }: Props) {
   const [section, setSection] = useState<Section>(initial)
   const [editUser, setEditUser] = useState<string | 'new' | null>(null)
@@ -561,8 +643,14 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
   const nav: [string, [Section, string][]][] = [
     ['Tú', [['perfil', 'Mi perfil'], ['avisos', 'Avisos y app'], ['apariencia', 'Apariencia']]],
     ['Equipo', [['usuarios', 'Usuarios'], ['bots', 'Bots']]],
-    ['Conexiones', [...(admin ? [['modelo', 'Inteligencia'] as [Section, string]] : []), ['apps', 'Aplicaciones'], ...(admin ? [['widgets', 'Widgets'], ['capturador', 'Capturador']] as [Section, string][] : []), ['capacidades', 'Capacidades']]],
-    ...(admin ? [['Sistema', [['estado', 'Estado'], ['copias', 'Copias']]] as [string, [Section, string][]]] : [])
+    ['Conexiones', [
+      ...(state.engine ? [['motor', 'Motor'] as [Section, string]] : []),
+      ...(admin ? [['modelo', 'Inteligencia'] as [Section, string]] : []),
+      ['apps', state.engine ? 'Aplicaciones (solo web)' : 'Aplicaciones'],
+      ...(admin ? [['widgets', state.engine ? 'Widgets (solo web)' : 'Widgets'], ['capturador', state.engine ? 'Capturador (solo web)' : 'Capturador']] as [Section, string][] : []),
+      ['capacidades', 'Capacidades']
+    ]],
+    ...(admin ? [['Sistema', [['estado', 'Estado'], ['copias', state.engine ? 'Copias (solo web)' : 'Copias']]] as [string, [Section, string][]]] : [])
   ]
   const userBeingEdited = editUser && editUser !== 'new' ? state.users.find(u => u.id === editUser) ?? null : null
   const botBeingEdited = editBot && editBot !== 'new' ? state.bots.find(b => b.id === editBot) ?? null : null
@@ -583,6 +671,17 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
         </nav>
         <div className="settings-body">
           <button className="round-btn settings-close" onClick={onClose} aria-label="Cerrar"><IconX width={17} height={17} /></button>
+          {window.hermesDesktop && !state.engine && (
+            <div className="rows" style={{ marginBottom: 16 }}>
+              <div className="set-row">
+                <div className="set-row-text">
+                  <span>Conectado al servidor compartido</span>
+                  <small>Ves el mismo chat que en la web. El motor es el del servidor: Hermes y la suscripción de OpenAI.</small>
+                </div>
+                <button className="btn small" onClick={() => { void window.hermesDesktop?.serverDisconnect().then(() => location.reload()) }}>Volver a este Mac</button>
+              </div>
+            </div>
+          )}
 
           {section === 'perfil' && (
             <>
@@ -664,14 +763,25 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
             </>
           ))}
 
+          {section === 'motor' && (
+            <>
+              <EngineSection state={state} send={send} />
+              <ServerSection />
+            </>
+          )}
           {section === 'modelo' && <ModelSection state={state} send={send} />}
-          {section === 'apps' && <AppsSection state={state} send={send} />}
-          {section === 'widgets' && admin && <WidgetsSection state={state} send={send} />}
-          {section === 'capturador' && admin && <CapturerSection state={state} send={send} onGo={go} />}
-          {section === 'capacidades' && <CapsSection state={state} send={send} />}
+          {section === 'apps' && (state.engine ? <WebOnly title="Aplicaciones" /> : <AppsSection state={state} send={send} />)}
+          {section === 'widgets' && admin && (state.engine ? <WebOnly title="Widgets" /> : <WidgetsSection state={state} send={send} />)}
+          {section === 'capturador' && admin && (state.engine ? <WebOnly title="Capturador" /> : <CapturerSection state={state} send={send} onGo={go} />)}
+          {section === 'capacidades' && (state.engine ? (
+            <>
+              <h3>Capacidades</h3>
+              <p className="settings-sub">En este Mac, sin servidor, el bot usa los MCP y las habilidades que ya tienes en la carpeta .claude de tu usuario. No se encienden desde aquí: se configuran con claude, o los trae Hermes si lo tienes en marcha.</p>
+            </>
+          ) : <CapsSection state={state} send={send} />)}
           {section === 'estado' && <StatusSection state={state} send={send} />}
           {section === 'avisos' && <AlertsSection />}
-          {section === 'copias' && <BackupSection state={state} send={send} />}
+          {section === 'copias' && (state.engine ? <WebOnly title="Copias" /> : <BackupSection state={state} send={send} />)}
 
           {section === 'apariencia' && (
             <>

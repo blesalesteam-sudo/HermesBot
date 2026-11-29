@@ -6,15 +6,27 @@ export interface Connection {
 }
 
 /** Conexión real: un WebSocket con el servidor de hermesBot, con reconexión automática. */
-export function connectLive(onEvent: (ev: ServerEvent) => void, onState: (open: boolean) => void, query = '', onDenied: () => void = () => location.reload()): Connection {
+/** Dirección de una llamada a la web. En el escritorio conectado al servidor, sale por el puente local. */
+export function api(path: string): string {
+  const base = window.hermesDesktop?.serverBase?.() ?? ''
+
+  if (!base) return path
+
+  try { return new URL(path, base.endsWith('/') ? base : `${base}/`).href } catch { return path }
+}
+
+export function connectLive(onEvent: (ev: ServerEvent) => void, onState: (open: boolean) => void, query = '', onDenied: () => void = () => location.reload(), base = ''): Connection {
   let ws: WebSocket | null = null
   let closed = false
   let attempt = 0
   const outbox: ClientCommand[] = []
 
   const open = () => {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    ws = new WebSocket(`${proto}//${location.host}/ws${query}`)
+    const root = base || `${location.protocol}//${location.host}`
+    const url = new URL(root)
+    const proto = url.protocol === 'https:' ? 'wss:' : 'ws:'
+
+    ws = new WebSocket(`${proto}//${url.host}/ws${query}`)
     ws.onopen = () => {
       attempt = 0
       onState(true)
@@ -61,5 +73,35 @@ export function connectLive(onEvent: (ev: ServerEvent) => void, onState: (open: 
       closed = true
       ws?.close()
     }
+  }
+}
+
+/**
+ * App de escritorio: el mismo protocolo, pero por el puente de Electron
+ * (contextIsolation, sin Node en la ventana). El proceso principal guarda
+ * el estado y lo devuelve al conectar, así no se pierde el primer mensaje.
+ */
+export function connectDesktop(onEvent: (ev: ServerEvent) => void): Connection {
+  const api = window.hermesDesktop
+
+  if (!api) {
+    throw new Error('Esta ventana no es la app de escritorio.')
+  }
+
+  const queue: ServerEvent[] = []
+  let ready = false
+  const off = api.onEvent(ev => {
+    if (!ready) queue.push(ev)
+    else onEvent(ev)
+  })
+
+  onEvent({ t: 'hello', snapshot: api.snapshot() })
+  ready = true
+
+  for (const ev of queue.splice(0)) onEvent(ev)
+
+  return {
+    send(cmd) { api.send(cmd) },
+    close() { off() }
   }
 }
