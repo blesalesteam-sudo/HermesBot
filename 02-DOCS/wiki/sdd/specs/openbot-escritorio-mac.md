@@ -6,13 +6,13 @@ tags: [sdd, spec]
 timestamp: 2026-11-29T22:20:00Z
 topic: sdd
 slug: openbot-escritorio-mac
-status: draft
+status: aprobada
 ---
 
 # Spec — Ventana de OpenBot en el Mac
 
-> Slug: `openbot-escritorio-mac` · Status: draft · Created: 2026-11-29
-> Inherits: [constitution](../constitution.md) (sigue en borrador)
+> Slug: `openbot-escritorio-mac` · Status: aprobada (Dani, 2026-11-29) · Created: 2026-11-29
+> Inherits: [constitution](../constitution.md) (ratificada v1.0.0, 2026-11-29)
 > Sustituye a `escritorio-electron.md`, que se hizo sobre la beta antigua.
 
 ## Problema y por qué
@@ -67,7 +67,7 @@ La referencia es la web de OpenBot que ya usan, no un dibujo nuevo.
 - Sigue habiendo una sola suscripción, la del servidor. No se ofrece una suscripción por persona.
 - El nombre y la mascota de la base no se usan como marca de este producto.
 - Las reglas de la casa: parches pequeños, español, sin firma, prueba de lo que se toque.
-- No había una decisión ratificada antes de este contrato. El diario la deja como propuesta.
+- Decisión ratificada por Dani el 2026-11-29: la ventana abre el servidor de Railway y va sin firma de Apple (constitución, principios 3a y 12).
 
 ## Cómo lo demuestra
 
@@ -93,7 +93,7 @@ La referencia es la web de OpenBot que ya usan, no un dibujo nuevo.
 
 ## Puntos a clarificar
 
-- **pregunta abierta** — Dani aún no ha elegido esta ventana frente a quedarse solo con la web. Hasta su sí, esto es un contrato en borrador.
+- **suposición tomada** — Dani ratificó el 2026-11-29 que la ventana abre el servidor de Railway, sin copia local, y que acepta el aviso de «desarrollador no identificado». *Base:* respuesta de Dani, ratificada en la constitución. *Riesgo:* ninguno conocido; si cambia, se enmienda la constitución.
 - **suposición tomada** — la ventana carga el servidor y no un cerebro dentro del Mac. *Base:* la investigación vio que la carcasa ya puede abrir una dirección https, y el producto pide un solo servidor. *Riesgo:* si esa carga falla contra el servidor real, el primer paso de la fase 1 es precisamente probarlo, antes de empaquetar.
 - **decisión diferida** — firmar con la cuenta de Apple. Fuera de este ciclo.
 - **área no formulable** — qué debe pasar con una ventana que se quedó abierta mientras el servidor se actualiza. Se nota que hará falta, y todavía no está cerrado.
