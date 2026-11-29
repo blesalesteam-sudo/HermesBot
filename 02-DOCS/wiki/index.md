@@ -7,7 +7,7 @@ Qué es el chat y qué hace la ventana del Mac.
 | Artículo | Resumen | Updated | Score |
 |---------|---------|---------|-------|
 | [Qué es HermesBot](producto/que-es-hermesbot.md) | Chat estilo Grok Bot; web compartida y ventana personal. | 2026-11-28 | 1.0 |
-| [La ventana del Mac](producto/escritorio.md) | Arranca con Hermes, como la web. Claude Code es una alternativa. | 2026-11-29 | 1.0 |
+| [La ventana del Mac](producto/escritorio.md) | Arranca con Hermes. Se instala con un .dmg, sin Terminal. | 2026-11-29 | 1.0 |
 
 ## stack
 

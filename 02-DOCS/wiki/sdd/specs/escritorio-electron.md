@@ -39,25 +39,28 @@ Dejar solo la web. Cubre a las dos personas y el motor Hermes. No basta cuando u
 - Dani y Ezequiel, cada uno en su Mac, entran con su usuario al servidor y ven el mismo chat a la vez. El motor de ese modo es el del servidor.
 - Sin servidor, la ventana sigue en el Mac y guarda la conversación allí.
 - Si falta el motor elegido, la ventana lo dice en español y muestra el comando para arreglarlo.
+- Dani y Ezequiel instalan la ventana sin Terminal: descargan un `.dmg` de la release, lo arrastran a Aplicaciones y, la primera vez, lo abren con clic derecho o desde Privacidad y seguridad. El archivo vale para el chip Apple y para Intel, y no está firmado.
 
 ## Non-goals / out of scope
 
 - No se ofrece una suscripción personal a otra persona ni se monta un servicio nuevo. Conectados al servidor, no hay una suscripción distinta por persona: manda el motor del servidor.
 - En la ventana local no se programan rutinas. En el servidor siguen como en la web.
 - WhatsApp, Telegram, los widgets y las copias no se rehacen en local: al estar conectados al servidor funcionan como en la web; en local se dice que son solo de la web.
-- No se firma la app con una cuenta de Apple.
+- No se firma ni se notariza la app. El sitio donde iría la cuenta de Apple de 99 € queda escrito, sin secretos y sin activarlo.
 - No se prueba la sesión real de Claude ni la de OpenAI de Dani en la máquina donde se escribió el código.
 - No se borra ni se reescribe la web, salvo el enganche mínimo para que la misma pantalla hable con la ventana o con el servidor.
 
 ## Users & context
 
-Dani y Ezequiel, cada uno en su Mac. No programan: abren la Terminal solo para los comandos que les escribe la propia ventana. En el servidor cada uno entra con su usuario y ve el mismo chat. En local, sin servidor, la ventana es de ese Mac.
+Dani y Ezequiel, cada uno en su Mac. No programan. Instalan arrastrando el archivo a Aplicaciones. Abren la Terminal solo para los comandos que les escribe la propia ventana. En el servidor cada uno entra con su usuario y ve el mismo chat. En local, sin servidor, la ventana es de ese Mac.
 
 ## What the user can do
 
 Con la ventana en local, Dani escribe a un bot, para la respuesta, empieza otra conversación y en Ajustes elige Hermes (el de inicio), Claude Code o el de prueba. Si Hermes pide permiso, puede permitirlo una vez, solo en esa conversación de ese bot, o para siempre en ese Mac. Si hace una pregunta o pide un dato privado, la respuesta que se escribe llega al motor y no se tira.
 
 Con la ventana conectada al servidor, Dani o Ezequiel ponen la dirección, entran con su usuario y su contraseña, y a partir de ahí hacen lo mismo que en la web: el mismo chat, la misma presencia y, en Inteligencia, las mismas cuentas y modelos. Cada uno cierra su sesión en su Mac.
+
+Para tener la ventana, descargan el instalador de la release, lo arrastran a Aplicaciones y la primera vez confirman la apertura. No escriben comandos para instalar.
 
 ## What result they get
 
@@ -85,6 +88,7 @@ La referencia es el chat que Dani ya usa en la web (la misma lista de bots, la m
 2. `cd desktop && npm run typecheck` y `cd web && npm run typecheck` — terminan sin errores.
 3. Con el motor de prueba, se abre la ventana y se lee en pantalla la frase escrita y el principio de la respuesta de prueba. Esa lectura queda anotada en el diario de progreso.
 4. La sesión real de OpenAI y la de Claude no forman parte de esta prueba. Quedan pendientes en el Mac de Dani. El permiso, la pregunta y los trozos de Hermes se prueban con un enchufe fingido.
+5. El archivo del instalador se revisa con el comprobador de workflows. El `.dmg` en sí lo construye un Mac de GitHub cuando Dani publica; esta máquina no es un Mac y no lo genera.
 
 ## Behaviour
 
@@ -107,11 +111,13 @@ La referencia es el chat que Dani ya usa en la web (la misma lista de bots, la m
 - Given la ventana sin foco, When el bot termina una respuesta, Then corresponde avisar. Given la ventana delante, When termina, Then no corresponde.
 - Given dos personas en el servidor de prueba, When una escribe, Then la otra recibe el mismo mensaje. Given la ventana puenteada a ese servidor, When entra con su usuario, Then también lo recibe.
 - Given Ajustes en local, When se abre Aplicaciones, Widgets, Capturador o Copias, Then se lee que es solo de la web. En Capacidades y en Rutinas se lee que en local mandan los MCP y las habilidades de `.claude`. En la web, sin motor de escritorio, esas pantallas siguen como estaban.
+- Given un tag `v0.1.0` o el botón de publicar con `0.1.0`, When el trabajo termina, Then la release tiene un `.dmg` que sirve para el chip Apple y para Intel, construido después de la web, y sin firma.
+- Given Dani o Ezequiel con ese archivo, When instalan, Then lo arrastran a Aplicaciones y la primera apertura es clic derecho → Abrir, o Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente. No usan la Terminal.
 
 ## Points to clarify
 
 - **suposición tomada** — la referencia visual es el chat de la web, porque Dani pidió reutilizarlo y no hay un dibujo aparte. *Base:* el encargo original. *Riesgo:* si quería otra pantalla, el criterio de «la misma caja de escribir» cambia.
 - **suposición tomada** — el motor de prueba se puede elegir en Ajustes, no solo existe para la máquina de desarrollo. *Base:* así Dani puede ver la ventana sin gastar la suscripción. *Riesgo:* si no lo quiere visible, se esconde y el criterio de los tres motores cambia.
-- **decisión diferida** — firmar la app con una cuenta de Apple. Fuera de este ciclo; la ventana se abre con clic derecho la primera vez.
+- **decisión diferida** — firmar y notarizar con la cuenta de Apple de 99 €. Fuera de este ciclo. El sitio queda comentado, sin secretos. Mientras tanto la ventana se abre con clic derecho la primera vez, o con Abrir igualmente.
 - **suposición tomada** — Dani y Ezequiel comparten el servidor; ninguno lleva su propia suscripción dentro de ese modo. *Base:* corrección del 2026-11-29. *Riesgo:* si más adelante quieren otra cosa, este criterio se reabre. No se implementa una suscripción por persona.
 - **área no formulable** — qué herramientas del Mac debe poder usar Claude sin preguntar y cuáles siempre preguntan. Se nota que hará falta, y todavía no está cerrado más allá de «leer no pregunta, ejecutar pregunta».

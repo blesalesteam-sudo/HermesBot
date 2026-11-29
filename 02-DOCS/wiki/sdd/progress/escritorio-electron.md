@@ -11,6 +11,7 @@ Carril: ASDD. El código ya estaba; el contrato se escribió después para medir
 - 2026-11-29. `cd desktop && npm run typecheck`, `cd web && npm run typecheck` y `cd web && npm run build`: sin errores.
 - 2026-11-29. `rsc spec gate` de la spec: PASS. `rsc doctor`: healthy. Lo único pendiente es la constitución, que sigue en borrador a propósito.
 - 2026-11-29. El motor de inicio pasó a ser Hermes. La sesión real de OpenAI y la de Claude no se han probado en el Mac de Dani.
+- 2026-11-29. El instalador queda en `.github/workflows/release-desktop.yml`. En un Mac de GitHub construye la web y después un `.dmg` universal sin firma, y lo sube a una release si hay un tag `v*.*.*` o si se pulsa el botón. No se ha creado ningún tag ni ninguna release. El `.dmg` no se ha generado aquí: esta máquina no es un Mac. `actionlint` 1.7.7 sobre ese YAML: sin avisos.
 
 ## Decision queue
 

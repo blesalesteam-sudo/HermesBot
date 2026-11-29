@@ -3,7 +3,7 @@
   "productName": "hermesBot",
   "private": true,
   "version": "0.1.0",
-  "description": "hermesBot en el Mac, con la suscripción de Claude Code.",
+  "description": "hermesBot en el Mac. El motor de inicio es Hermes, el de la web.",
   "type": "module",
   "main": "dist/main.mjs",
   "scripts": {

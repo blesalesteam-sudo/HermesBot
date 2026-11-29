@@ -11,6 +11,8 @@ topic: producto
 
 Dani abre una ventana, escribe, y ve la respuesta llegar poco a poco. Al abrir, el motor es Hermes, el mismo que la web (allí va con la suscripción de OpenAI). Claude Code se elige aparte, en Ajustes.
 
+La instalan sin Terminal: descargan el `.dmg` de Releases, lo arrastran a Aplicaciones y, la primera vez, clic derecho → Abrir. El mismo archivo vale para el chip Apple y para Intel. No está firmado.
+
 ## Qué puede hacer
 
 - Dejar Hermes, que es el motor de inicio, o elegir en Ajustes Claude Code o uno de prueba.

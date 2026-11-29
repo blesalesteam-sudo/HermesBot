@@ -1,0 +1,131 @@
+# Publica el instalador de la ventana del Mac.
+# Se dispara al subir un tag v0.1.0 (tres números) o con el botón Run workflow.
+# No firma ni notariza: no hay secretos de Apple.
+#
+# Cuando exista la cuenta de desarrollador (99 €/año), la firma se enciende así:
+# 1. Quitar "identity": null en desktop/package.json (con eso puesto, no firma
+#    aunque el certificado exista).
+# 2. Quitar CSC_IDENTITY_AUTO_DISCOVERY de este archivo.
+# 3. Crear estos secretos en el repositorio (Settings → Secrets → Actions).
+#    Los nombres, sin valores:
+#      CSC_LINK                      certificado .p12 en base64
+#      CSC_KEY_PASSWORD              contraseña de ese .p12
+#      APPLE_ID                      el Apple ID
+#      APPLE_APP_SPECIFIC_PASSWORD   contraseña de aplicación (notarización)
+#      APPLE_TEAM_ID                 el Team ID
+# 4. electron-builder firma y notariza solo si esas variables existen.
+#    Documentación: https://www.electron.build/code-signing
+# Hoy esas variables no se definen.
+
+name: Publicar el escritorio
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión, por ejemplo 0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-desktop
+  cancel-in-progress: false
+
+jobs:
+  dmg:
+    name: Construir el .dmg
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Bajar el código
+        uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            web/package-lock.json
+            desktop/package-lock.json
+
+      - name: Construir la web
+        run: |
+          set -euo pipefail
+          npm ci --prefix web
+          npm run build --prefix web
+
+      - name: Instalar el escritorio
+        run: npm ci --prefix desktop
+
+      - name: Probar el escritorio
+        run: |
+          set -euo pipefail
+          npm test --prefix desktop
+          npm run typecheck --prefix desktop
+
+      - name: Comprobar la versión
+        id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ver="${INPUT_VERSION#v}"
+          else
+            ver="${REF_NAME#v}"
+          fi
+          if ! printf '%s\n' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "La versión tiene que ser 0.1.0 (tres números)." >&2
+            exit 1
+          fi
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Empaquetar el .dmg universal, sin firma
+        working-directory: desktop
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          npm pkg set "version=${APP_VERSION}"
+          # Los dos binarios de Claude (chip Apple e Intel) van dentro del mismo .dmg.
+          # Hermes, el motor de inicio, no los usa.
+          sdk="$(node -p "require('./node_modules/@anthropic-ai/claude-agent-sdk/package.json').version")"
+          npm install --no-save --force \
+            "@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdk}" \
+            "@anthropic-ai/claude-agent-sdk-darwin-x64@${sdk}"
+          npm run build:renderer
+          npm run build:main
+          npx electron-builder --mac dmg --universal --publish never
+          find release -name '*.dmg' -print
+
+      - name: Subir el .dmg a la release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: hermesBot ${{ steps.ver.outputs.tag }}
+          fail_on_unmatched_files: true
+          files: desktop/release/*.dmg
+          body: |
+            Ventana de hermesBot para el Mac. Un solo archivo, para el chip Apple y para Intel.
+            No está firmada.
+
+            Instalar: abrir el .dmg, arrastrar hermesBot a Aplicaciones.
+            La primera vez, clic derecho sobre hermesBot → Abrir → Abrir.
+            Si no deja: Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente.
+
+            El motor de inicio es Hermes, el de la web. El paso a paso está en README-ESCRITORIO.md.
+          draft: false
+          prerelease: false
+          make_latest: true
