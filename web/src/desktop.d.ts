@@ -7,6 +7,10 @@ declare global {
       send(cmd: ClientCommand): void
       onEvent(handler: (ev: ServerEvent) => void): () => void
       snapshot(): Snapshot
+      /** Vacío si esta ventana no está unida al servidor. */
+      serverBase(): string
+      serverConnect(input: { url: string; username: string; password: string }): Promise<{ ok: true } | { ok: false; error: string }>
+      serverDisconnect(): Promise<void>
     }
   }
 }

@@ -14,8 +14,8 @@ export interface EngineBag {
 
 export function createEngines(bag: EngineBag = {}): Record<EngineId, Engine> {
   return {
-    'claude-code': createClaudeEngine(bag.claude),
     hermes: createHermesEngine(bag.hermes),
+    'claude-code': createClaudeEngine(bag.claude),
     simulado: createSimulatedEngine(bag.simulatedChunkMs)
   }
 }

@@ -12,6 +12,12 @@ Opciones: borrar lo escrito antes de rsc y empezarlo otra vez; dejarlo y medirlo
 
 Se deja. La spec y el plan se escribieron después y dicen dónde está cada pieza. Dani aún no ha aprobado la spec.
 
+## 2026-11-29 — Hermes es el motor con el que arranca
+
+Opciones: Claude Code por defecto; Hermes por defecto, como la web.
+
+Arranca Hermes, con la suscripción de OpenAI que ya usa el servidor. Claude Code y el motor de prueba se eligen en Ajustes. Dani y Ezequiel, conectados al servidor, comparten ese motor. No hay una suscripción distinta por persona.
+
 ## 2026-11-28 — Claude por la sesión del Mac, no por una clave
 
 Opciones: pedir `ANTHROPIC_API_KEY`; usar el Agent SDK apoyado en el `claude` que ya está instalado y con sesión.

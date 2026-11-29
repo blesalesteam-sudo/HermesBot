@@ -10,7 +10,7 @@ import { Palette, type PaletteAction } from './components/Palette'
 import { RightPanel } from './components/RightPanel'
 import { type Section, Settings } from './components/Settings'
 import { Sidebar } from './components/Sidebar'
-import { type Connection, connectDesktop, connectLive } from './lib/connection'
+import { type Connection, api, connectDesktop, connectLive } from './lib/connection'
 import { connectDemo, DEMO_USERS } from './lib/demo'
 import { notifyFor, refreshPush } from './lib/notify'
 import { type ClientState, reduce } from './lib/store'
@@ -70,8 +70,9 @@ export function App() {
   }, [theme])
 
   useEffect(() => {
-    if (__DEMO__ || window.hermesDesktop) { return }
-    fetch('/api/me')
+    if (__DEMO__) { return }
+    if (window.hermesDesktop && !window.hermesDesktop.serverBase()) { return }
+    fetch(api('/api/me'))
       .then(async r => setAuth(r.ok ? 'in' : (await r.json().catch(() => ({}))).setup ? 'setup' : 'out'))
       .catch(() => setAuth('out'))
   }, [])
@@ -82,7 +83,13 @@ export function App() {
       dispatch(ev)
     }
 
-    if (window.hermesDesktop) {
+    if (window.hermesDesktop?.serverBase()) {
+      const base = window.hermesDesktop.serverBase()
+
+      conn.current = connectLive(onEvent, open => {
+        if (open) { conn.current?.send({ t: 'visible', on: document.visibilityState === 'visible' }) }
+      }, '', () => { void window.hermesDesktop?.serverDisconnect().then(() => location.reload()) }, base)
+    } else if (window.hermesDesktop) {
       conn.current = connectDesktop(onEvent)
     } else if (__DEMO__ && demoUser) {
       conn.current = connectDemo(demoUser, onEvent)
@@ -210,7 +217,7 @@ export function App() {
       return
     }
 
-    await fetch('/api/logout', { method: 'POST' }).catch(() => undefined)
+    await fetch(api('/api/logout'), { method: 'POST' }).catch(() => undefined)
     location.reload()
   }
 

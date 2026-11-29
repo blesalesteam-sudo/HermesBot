@@ -14,8 +14,8 @@ HermesBot es el sitio donde Dani habla con su agente. La pantalla parece un chat
 Hay dos formas de abrirlo.
 
 - **La web.** La usan los socios. Vive en Railway. El cerebro de esa web es Hermes Agent (Nous Research): memoria y habilidades en un disco que no se borra. Los dos ven el mismo chat.
-- **La ventana del Mac.** Es para Dani, en su MacBook. La misma pantalla, sin nube. El cerebro por defecto es la suscripción de Claude que ya tiene iniciada en ese Mac (`claude` en la Terminal). Hermes se puede elegir en Ajustes si está en marcha; si no, se queda ahí y la web no se toca.
+- **La ventana del Mac.** Dani y Ezequiel, cada uno con su usuario. Si conectan la ventana al servidor, ven el mismo chat y el motor es el de la web: Hermes con la suscripción de OpenAI. Sin servidor, la ventana arranca con Hermes en ese Mac. Claude Code es una alternativa en Ajustes, no el motor de inicio.
 
-La suscripción de Claude no se comparte ni se ofrece a nadie más. Es uso personal, en su ordenador.
+Claude Code, si alguien lo elige en Ajustes, usa la suscripción de ese Mac. El chat de los dos, conectado al servidor, usa el motor del servidor.
 
 Cómo arrancar la ventana, paso a paso: [README-ESCRITORIO.md](../../../README-ESCRITORIO.md).

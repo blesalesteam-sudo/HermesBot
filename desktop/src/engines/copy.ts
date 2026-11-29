@@ -34,7 +34,7 @@ Si tienes Hermes instalado, en la Terminal debe existir el comando \`hermes\`. S
   export HERMES_INTERNAL_TOKEN=la-clave-interna
   npm run electron:dev
 
-La web no se ha borrado: este motor solo responde si lo eliges en Ajustes. Si no tienes Hermes aquí, deja Claude Code, que es el motor por defecto.`
+La web no se ha borrado. Hasta que Hermes esté listo, en Ajustes → Motor puedes elegir Claude Code o el motor de prueba.`
 
 export const HERMES_NEEDS_TOKEN = `Hay una dirección de Hermes (HERMES_CORE_URL) pero falta la clave interna.
 

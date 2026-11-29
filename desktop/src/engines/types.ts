@@ -17,14 +17,24 @@ export interface ToolStart {
   detail?: string
 }
 
+export type PermissionChoice = 'allow' | 'deny' | 'session' | 'always'
+
 /** Lo que el motor va contando mientras responde. */
 export interface TurnHooks {
   onSession(id: string): void
   onText(delta: string): void
   onToolStart(tool: ToolStart): void
   onToolEnd(tool: { id: string; status: 'done' | 'error' }): void
-  /** Permiso para una herramienta. session = permitirla el resto de la conversación. */
-  onPermission?(req: { id: string; title: string; command?: string; detail?: string }): Promise<'allow' | 'deny' | 'session'>
+  /**
+   * Permiso para una herramienta.
+   * allow = solo esta vez. session = esta conversación de este bot.
+   * always = este Mac, y queda guardado. deny = no.
+   */
+  onPermission?(req: { id: string; name: string; title: string; command?: string; detail?: string }): Promise<PermissionChoice>
+  /** La respuesta escrita, o null si se omitió. */
+  onClarify?(req: { id: string; question: string; choices?: string[] }): Promise<string | null>
+  /** El dato privado, o null si se canceló. No se guarda en el hilo. */
+  onSecret?(req: { id: string; title: string; detail?: string }): Promise<string | null>
 }
 
 export interface TurnInput {
@@ -37,6 +47,8 @@ export interface TurnInput {
   files?: { name: string; path: string }[]
   /** Conversación de Claude o de Hermes que hay que retomar. Vacío = una nueva. */
   sessionId?: string
+  /** Herramientas ya permitidas para siempre en este Mac. */
+  alwaysAllow?: string[]
   cwd: string
   signal: AbortSignal
 }

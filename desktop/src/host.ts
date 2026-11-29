@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import type {
-  Bot, BotStatus, ChatMessage, ClientCommand, EngineId, EngineInfo, PendingRequest, ServerEvent, Snapshot, Upload, User
+  Attachment, Bot, BotStatus, ChatMessage, ClientCommand, EngineId, EngineInfo, PendingRequest, ServerEvent, Snapshot, Upload, User
 } from '../../web/shared/protocol.ts'
+import type { PermissionChoice } from './engines/types.ts'
+import { findBotFiles, insideUrl } from './safe-files.ts'
 import { loadData, saveData, type ArchivedChat, type DeskData } from './disk.ts'
 import type { Engine, EngineStatus, TurnHooks } from './engines/types.ts'
 
@@ -17,14 +19,15 @@ export interface HostOptions {
   engineId?: EngineId
 }
 
-const WEB_ONLY = 'Eso está en la versión web. En el escritorio, Claude Code usa las herramientas y los MCP que ya tienes configurados en claude.'
+const WEB_ONLY = 'Eso está en la versión web. En este Mac, sin servidor, las herramientas salen de los MCP y las habilidades que ya tengas (la carpeta .claude, o las de Hermes).'
 
 export class DesktopHost {
   private data: DeskData
   private checking = true
   private sink: (ev: ServerEvent) => void = () => undefined
   private readonly aborts = new Map<string, AbortController>()
-  private readonly pending = new Map<string, (choice: 'allow' | 'deny' | 'session') => void>()
+  private readonly pending = new Map<string, (value: { t: 'approval'; choice: PermissionChoice } | { t: 'text'; text: string | null }) => void>()
+  private readonly pendingNames = new Map<string, string>()
   private readonly requests: PendingRequest[] = []
   private readonly labels = new Map<string, BotStatus>()
   private readonly statuses = new Map<EngineId, { ready: boolean; detail: string; apiKeyWarning?: string }>()
@@ -92,12 +95,24 @@ export class DesktopHost {
         return this.renameChat(cmd.id, cmd.title)
       case 'chat.delete':
         return this.deleteChat(cmd.id)
-      case 'approve':
-        return this.answer(cmd.reqId, cmd.choice === 'deny' ? 'deny' : cmd.choice === 'session' ? 'session' : 'allow')
+      case 'approve': {
+        const choice: PermissionChoice = cmd.choice === 'deny' ? 'deny' : cmd.choice === 'session' ? 'session' : cmd.choice === 'always' ? 'always' : 'allow'
+
+        if (choice === 'always') {
+          const name = this.pendingNames.get(cmd.reqId)
+
+          if (name && !this.data.alwaysAllow.includes(name)) {
+            this.data.alwaysAllow = [...this.data.alwaysAllow, name]
+            this.save()
+          }
+        }
+
+        return this.answer(cmd.reqId, { t: 'approval', choice })
+      }
       case 'clarify':
-        return this.answer(cmd.reqId, cmd.answer ? 'allow' : 'deny')
+        return this.answer(cmd.reqId, { t: 'text', text: cmd.answer })
       case 'secret':
-        return this.answer(cmd.reqId, cmd.value ? 'allow' : 'deny')
+        return this.answer(cmd.reqId, { t: 'text', text: cmd.value })
       case 'user.save':
         return this.saveUser(cmd)
       case 'user.delete':
@@ -113,7 +128,7 @@ export class DesktopHost {
       case 'model.disconnect':
       case 'login.start':
       case 'bot.model':
-        return this.toast('En el escritorio el modelo lo pone el motor. Claude Code usa tu suscripción: en la Terminal, claude. Se cambia en Ajustes → Motor.', true)
+        return this.toast('Sin servidor, el motor se elige en Ajustes → Motor. El de inicio es Hermes. Las cuentas y los modelos de la web se usan al conectar el servidor.', true)
       case 'login.cancel':
         return
       case 'apps.get':
@@ -279,11 +294,13 @@ export class DesktopHost {
     if (!text && !files.length) return
 
     if (echo) {
-      const attachments = files.map(file => ({
+      const attachments: Attachment[] = files.map(file => ({
         id: randomUUID(),
         name: file.name,
         kind: /\.(png|jpe?g|gif|webp)$/i.test(file.name) ? 'image' as const : 'file' as const,
-        size: file.size
+        size: file.size,
+        preview: file.preview,
+        url: file.url
       }))
 
       this.emitMsg(botId, {
@@ -302,21 +319,28 @@ export class DesktopHost {
 
   private takeFiles(uploads?: Upload[]) {
     const dir = join(this.opts.dataDir, 'adjuntos')
-    const out: { name: string; path: string; size: number }[] = []
+    const out: { name: string; path: string; size: number; preview?: string; url?: string }[] = []
 
     for (const upload of (uploads ?? []).slice(0, 6)) {
       if (!upload || typeof upload.data !== 'string' || !upload.data.startsWith('data:') || upload.data.length > 11_500_000) continue
 
       const comma = upload.data.indexOf(',')
       const bytes = Buffer.from(upload.data.slice(comma + 1), 'base64')
+
+      if (!bytes.length || bytes.length > 8_000_000) continue
+
       const name = String(upload.name || 'archivo').replace(/[^\w.\-]+/g, '_').slice(0, 80) || 'archivo'
+      const preview = typeof upload.preview === 'string' && upload.preview.startsWith('data:image/') && upload.preview.length < 200_000
+        ? upload.preview
+        : undefined
 
       mkdirSync(dir, { recursive: true })
 
-      const path = join(dir, `${Date.now()}-${name}`)
+      const path = join(dir, `${Date.now()}-${randomUUID().slice(0, 8)}-${name}`)
 
       writeFileSync(path, bytes)
-      out.push({ name, path, size: bytes.length })
+
+      out.push({ name, path, size: bytes.length, preview, url: insideUrl(this.opts.dataDir, path) ?? undefined })
     }
 
     return out
@@ -354,7 +378,9 @@ export class DesktopHost {
 
         this.emitMsg(bot.id, msg)
       },
-      onPermission: req => this.askPermission(bot.id, req, ctrl.signal)
+      onPermission: req => this.askPermission(bot.id, req, ctrl.signal),
+      onClarify: req => this.askText(bot.id, { ...req, kind: 'clarify', title: 'El bot tiene una duda', question: req.question, choices: req.choices }, ctrl.signal),
+      onSecret: req => this.askText(bot.id, { ...req, kind: 'secret', title: req.title }, ctrl.signal)
     }
 
     let failure = ''
@@ -367,6 +393,7 @@ export class DesktopHost {
         text,
         files,
         sessionId: this.data.sessions[this.sessionKey(bot.id)],
+        alwaysAllow: this.data.alwaysAllow,
         cwd: this.opts.cwd || homedir(),
         signal: ctrl.signal
       }, hooks)
@@ -390,6 +417,7 @@ export class DesktopHost {
         this.emitMsg(bot.id, msg)
       }
 
+      if ((this.data.messages[bot.id] ?? []).some(item => item.id === msg.id)) this.attachBotFiles(bot.id, msg)
       this.setStatus(bot.id, { state: 'idle', lastActive: Date.now() })
       this.save()
     }
@@ -397,51 +425,114 @@ export class DesktopHost {
     if (failure) this.notice(bot.id, failure, true)
   }
 
-  private askPermission(botId: string, req: { id: string; title: string; command?: string; detail?: string }, signal: AbortSignal) {
-    const card: PendingRequest = {
+  private askPermission(botId: string, req: { id: string; name: string; title: string; command?: string; detail?: string }, signal: AbortSignal) {
+    this.pendingNames.set(req.id, req.name)
+
+    return this.waitCard(botId, {
       id: req.id,
       botId,
       kind: 'approval',
       title: req.title,
       command: req.command,
       detail: req.detail
-    }
+    }, signal).then(value => value.t === 'approval' ? value.choice : 'deny')
+  }
 
+  private askText(botId: string, req: { id: string; kind: 'clarify' | 'secret'; title: string; question?: string; choices?: string[]; detail?: string }, signal: AbortSignal) {
+    return this.waitCard(botId, {
+      id: req.id,
+      botId,
+      kind: req.kind,
+      title: req.title,
+      question: req.question,
+      choices: req.choices,
+      detail: req.detail
+    }, signal).then(value => value.t === 'text' ? value.text : null)
+  }
+
+  private waitCard(botId: string, card: PendingRequest, signal: AbortSignal) {
     this.requests.push(card)
     this.sink({ t: 'req', req: card })
-    this.setStatus(botId, { state: 'working', label: 'Esperando tu permiso' })
+    this.setStatus(botId, { state: 'working', label: card.kind === 'approval' ? 'Esperando tu permiso' : 'Esperando tu respuesta' })
 
-    return new Promise<'allow' | 'deny' | 'session'>(resolve => {
+    return new Promise<{ t: 'approval'; choice: PermissionChoice } | { t: 'text'; text: string | null }>(resolve => {
       let settled = false
-      const finish = (choice: 'allow' | 'deny' | 'session') => {
+      const finish = (value: { t: 'approval'; choice: PermissionChoice } | { t: 'text'; text: string | null }) => {
         if (settled) return
 
         settled = true
-        this.pending.delete(req.id)
-        const at = this.requests.findIndex(item => item.id === req.id)
+        this.pending.delete(card.id)
+        this.pendingNames.delete(card.id)
+        const at = this.requests.findIndex(item => item.id === card.id)
 
         if (at !== -1) this.requests.splice(at, 1)
 
-        this.sink({ t: 'req.done', id: req.id })
-        resolve(choice)
+        this.sink({ t: 'req.done', id: card.id })
+        resolve(value)
       }
+      const cancel = () => finish(card.kind === 'approval' ? { t: 'approval', choice: 'deny' } : { t: 'text', text: null })
 
-      this.pending.set(req.id, finish)
+      this.pending.set(card.id, finish)
 
-      if (signal.aborted) finish('deny')
-      else signal.addEventListener('abort', () => finish('deny'), { once: true })
+      if (signal.aborted) cancel()
+      else signal.addEventListener('abort', cancel, { once: true })
     })
   }
 
-  private answer(id: string, choice: 'allow' | 'deny' | 'session') {
-    this.pending.get(id)?.(choice)
+  private answer(id: string, value: { t: 'approval'; choice: PermissionChoice } | { t: 'text'; text: string | null }) {
+    this.pending.get(id)?.(value)
   }
 
   private dropPending() {
-    for (const resolve of [...this.pending.values()]) resolve('deny')
+    for (const [id, resolve] of [...this.pending]) {
+      const card = this.requests.find(item => item.id === id)
+
+      resolve(card?.kind === 'clarify' || card?.kind === 'secret' ? { t: 'text', text: null } : { t: 'approval', choice: 'deny' })
+    }
 
     this.pending.clear()
+    this.pendingNames.clear()
     this.requests.splice(0)
+  }
+
+  /** Si la respuesta nombra un archivo de esta carpeta, se enseña sin salir de ella. */
+  private attachBotFiles(botId: string, msg: ChatMessage) {
+    if (!msg.text) return
+
+    const found = findBotFiles(msg.text)
+
+    if (!found.paths.length) return
+
+    const attachments: Attachment[] = []
+
+    for (const path of found.paths) {
+      const url = insideUrl(this.opts.dataDir, path)
+
+      if (!url) continue
+
+      let size = 0
+
+      try { size = statSync(path).size } catch { size = 0 }
+
+      const name = path.split(/[\\/]/).pop() || 'archivo'
+
+      attachments.push({ id: randomUUID(), name, kind: /\.(png|jpe?g|gif|webp)$/i.test(name) ? 'image' : 'file', size, url })
+    }
+
+    let text = msg.text
+
+    for (const path of found.paths) text = text.split(`MEDIA:${path}`).join('').split(path).join('')
+
+    msg.text = text.replace(/\n{3,}/g, '\n\n').trim() || 'Aquí lo tienes.'
+
+    if (!attachments.length) {
+      this.emitMsg(botId, msg)
+
+      return
+    }
+
+    msg.attachments = [...(msg.attachments ?? []), ...attachments]
+    this.emitMsg(botId, msg)
   }
 
   private redo(botId: string, edit?: { id: string; text: string }) {

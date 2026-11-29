@@ -4,7 +4,10 @@ import { isEngineId } from './engine-id.ts'
 export const Ipc = {
   event: 'hermesbot:event',
   command: 'hermesbot:command',
-  snapshot: 'hermesbot:snapshot'
+  snapshot: 'hermesbot:snapshot',
+  serverBase: 'hermesbot:server-base',
+  serverConnect: 'hermesbot:server-connect',
+  serverDisconnect: 'hermesbot:server-disconnect'
 } as const
 
 const COMMANDS = new Set<ClientCommand['t']>([

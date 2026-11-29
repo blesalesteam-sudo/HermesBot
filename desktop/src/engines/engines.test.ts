@@ -202,4 +202,39 @@ describe('motor Claude con una sesión fingida', () => {
     assert.equal(text, 'allow/deny')
     assert.deepEqual(asked, ['Ejecutó un comando'])
   })
+
+  it('recuerda un permiso solo en esa conversación de ese bot', async () => {
+    let asks = 0
+    const engine = createClaudeEngine({
+      env: {},
+      find: () => '/opt/homebrew/bin/claude',
+      auth: async () => 'in',
+      query: ({ options }) => ({
+        async *[Symbol.asyncIterator]() {
+          const canUse = options.canUseTool as (name: string, input: Record<string, unknown>, opts: { toolUseID?: string }) => Promise<{ behavior: string }>
+          const result = await canUse('Bash', { command: 'ls' }, { toolUseID: 'b' })
+
+          yield { type: 'assistant', session_id: 's', message: { content: [{ type: 'text', text: result.behavior }] } }
+        }
+      })
+    })
+    const hooks = {
+      onSession() {},
+      onText() {},
+      onToolStart() {},
+      onToolEnd() {},
+      onPermission() {
+        asks += 1
+
+        return Promise.resolve('session' as const)
+      }
+    }
+    const base = { botName: 'Hermes', text: 'x', cwd: '/tmp', signal: new AbortController().signal, sessionId: 'misma' }
+
+    await engine.run({ ...base, botId: 'hermes' }, hooks)
+    await engine.run({ ...base, botId: 'hermes' }, hooks)
+    await engine.run({ ...base, botId: 'setter' }, hooks)
+
+    assert.equal(asks, 2)
+  })
 })

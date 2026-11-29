@@ -17,7 +17,7 @@ slug: escritorio-electron
 
 Una ventana reutiliza la pantalla de `web/`. Un proceso aparte guarda las conversaciones y llama al motor. La página no tiene acceso al disco: solo manda órdenes por un puente.
 
-Tres motores con la misma forma: Claude (por defecto, con el `claude` ya iniciado), Hermes (el de la web, si está) y uno de prueba.
+Tres motores con la misma forma. Hermes es el de inicio, el mismo papel que en la web. Claude Code y uno de prueba se eligen en Ajustes.
 
 ## Dónde está
 

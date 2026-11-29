@@ -18,5 +18,16 @@ contextBridge.exposeInMainWorld('hermesDesktop', {
   },
   snapshot(): Snapshot {
     return ipcRenderer.sendSync(Ipc.snapshot) as Snapshot
+  },
+  serverBase(): string {
+    const value = ipcRenderer.sendSync(Ipc.serverBase)
+
+    return typeof value === 'string' ? value : ''
+  },
+  serverConnect(input: { url: string; username: string; password: string }) {
+    return ipcRenderer.invoke(Ipc.serverConnect, input) as Promise<{ ok: true } | { ok: false; error: string }>
+  },
+  serverDisconnect() {
+    return ipcRenderer.invoke(Ipc.serverDisconnect) as Promise<void>
   }
 })

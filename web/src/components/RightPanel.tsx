@@ -73,6 +73,9 @@ export function RightPanel({ state, bot, send, onClose, onPrefill }: Props) {
           ) : <p className="rp-empty small">Aquí verás lo que el bot va haciendo: búsquedas, archivos, comandos…</p>}
 
           <div className="rp-label">Rutinas</div>
+          {state.engine ? (
+            <p className="rp-empty small">En este Mac las rutinas no se programan. Si conectas la ventana al servidor, vuelven a ser las de la web. Los MCP y las habilidades salen de la carpeta .claude de tu usuario.</p>
+          ) : (
           <div className="rp-card list">
             {routines.map(r => (
               <div key={r.id} className={`routine${r.enabled ? '' : ' off'}`}>
@@ -102,6 +105,7 @@ export function RightPanel({ state, bot, send, onClose, onPrefill }: Props) {
               <span className="rp-card-title">Crear una rutina</span>
             </button>
           </div>
+          )}
 
           <div className="rp-label">En esta conversación</div>
           <div className="rp-card list people">

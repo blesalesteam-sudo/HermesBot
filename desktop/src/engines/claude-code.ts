@@ -88,8 +88,8 @@ function isAbort(error: unknown, signal: AbortSignal): boolean {
 }
 
 /**
- * Motor por defecto. Usa el Agent SDK, que lanza el `claude` que Dani ya
- * tiene instalado y con sesión (suscripción Pro/Max). No pide una API key.
+ * Motor alternativo. Usa el Agent SDK, que lanza el `claude` ya
+ * instalado y con sesión (suscripción Pro/Max). No pide una API key.
  * Si `ANTHROPIC_API_KEY` está en el entorno, Claude la prefiere: solo avisamos.
  */
 export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
@@ -97,12 +97,13 @@ export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
   const find = deps.find ?? (e => findBinary('claude', claudeExtraPaths(), e))
   const auth = deps.auth ?? runAuth
   const query = deps.query ?? ((args) => defaultQuery(args))
-  const sessionAllow = new Set<string>()
+  // bot + conversación. Otra conversación u otro bot vuelven a preguntar.
+  const sessionAllow = new Map<string, Set<string>>()
 
   return {
     id: 'claude-code',
     label: 'Claude Code',
-    blurb: 'Tu suscripción Pro o Max, con el claude que ya tienes en el Mac.',
+    blurb: 'Alternativa: la suscripción de Claude Code de este Mac. No es el motor con el que arranca.',
     async check(): Promise<EngineStatus> {
       const warning = apiKeyWarning(env)
       const bin = find(env)
@@ -126,6 +127,8 @@ export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
 
       if (state === 'out') throw new Error(CLAUDE_LOGIN)
 
+      let sessionId = input.sessionId
+      const allowKey = () => `${input.botId}\n${sessionId ?? ''}`
       const abort = new AbortController()
       const onAbort = () => abort.abort()
 
@@ -137,6 +140,15 @@ export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
       if (input.sessionId) {
         acc.sessionId = input.sessionId
         hooks.onSession(input.sessionId)
+      }
+
+      const rememberSession = (id: string) => {
+        sessionId = id
+      }
+      const previousOnSession = hooks.onSession
+      hooks.onSession = id => {
+        rememberSession(id)
+        previousOnSession(id)
       }
 
       try {
@@ -155,13 +167,16 @@ export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
             pathToClaudeCodeExecutable: bin,
             env: { ...env, PATH: desktopPath(env) },
             canUseTool: async (toolName: string, toolInput: Record<string, unknown>, opts: { toolUseID?: string; signal?: AbortSignal }) => {
-              if (AUTO_TOOLS.has(toolName) || sessionAllow.has(toolName)) {
+              const remembered = sessionAllow.get(allowKey())
+
+              if (AUTO_TOOLS.has(toolName) || input.alwaysAllow?.includes(toolName) || remembered?.has(toolName)) {
                 return { behavior: 'allow' as const, updatedInput: toolInput }
               }
 
               const decision = hooks.onPermission
                 ? await hooks.onPermission({
                   id: opts?.toolUseID || `${toolName}-${Date.now()}`,
+                  name: toolName,
                   title: toolLabel(toolName),
                   command: toolName === 'Bash' ? toolDetail(toolInput) : undefined,
                   detail: toolName === 'Bash' ? undefined : toolDetail(toolInput)
@@ -169,10 +184,17 @@ export function createClaudeEngine(deps: ClaudeDeps = {}): Engine {
                 : 'deny'
 
               if (decision === 'deny') {
-                return { behavior: 'deny' as const, message: 'Dani lo ha denegado en hermesBot.' }
+                return { behavior: 'deny' as const, message: 'Lo ha denegado en hermesBot.' }
               }
 
-              if (decision === 'session') sessionAllow.add(toolName)
+              if (decision === 'session') {
+                const set = sessionAllow.get(allowKey()) ?? new Set<string>()
+
+                set.add(toolName)
+                sessionAllow.set(allowKey(), set)
+              }
+
+              if (decision === 'always') input.alwaysAllow = [...(input.alwaysAllow ?? []), toolName]
 
               return { behavior: 'allow' as const, updatedInput: toolInput }
             }

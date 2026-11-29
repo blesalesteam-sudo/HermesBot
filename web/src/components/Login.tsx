@@ -1,6 +1,7 @@
 import { useState } from 'react'
 
 import type { User } from '../../shared/protocol'
+import { api } from '../lib/connection'
 import { Avatar } from './Avatar'
 
 interface Props {
@@ -24,7 +25,7 @@ export function Login({ demoUsers, onDemoPick, onLoggedIn, setup }: Props) {
     setError('')
 
     try {
-      const res = await fetch(setup ? '/api/setup' : '/api/login', {
+      const res = await fetch(api(setup ? '/api/setup' : '/api/login'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ username, password, name, code })

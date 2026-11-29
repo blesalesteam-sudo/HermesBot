@@ -18,9 +18,18 @@ export interface HermesEvent {
   payload?: Record<string, unknown>
 }
 
+export interface HermesServerRequest {
+  method: string
+  params: Record<string, unknown>
+  respond: (result: Record<string, unknown>) => void
+  fail: (code: number, message: string) => void
+}
+
 export interface HermesSocket {
   request(method: string, params: Record<string, unknown>): Promise<unknown>
   onEvent(cb: (ev: HermesEvent) => void): () => void
+  /** Devuelve true si esa petición ya tiene respuesta. Si nadie la coge, se rechaza para que Hermes no espere. */
+  onRequest(cb: (req: HermesServerRequest) => boolean): () => void
   close(): void
 }
 
@@ -39,6 +48,7 @@ export function openHermesSocket(attach: HermesAttach): Promise<HermesSocket> {
       fallbackWebSocket: WebSocket as unknown as typeof globalThis.WebSocket
     })
     const handlers = new Set<(ev: HermesEvent) => void>()
+    const requestHandlers = new Set<(req: HermesServerRequest) => boolean>()
     let opened = false
     const timer = setTimeout(() => fail(new Error('Hermes no respondió a tiempo.')), 25_000)
 
@@ -64,6 +74,11 @@ export function openHermesSocket(attach: HermesAttach): Promise<HermesSocket> {
 
             return () => handlers.delete(cb)
           },
+          onRequest(cb) {
+            requestHandlers.add(cb)
+
+            return () => requestHandlers.delete(cb)
+          },
           close() {
             try { gw.kill('cerrar') } catch { /* ya cerrado */ }
           }
@@ -78,7 +93,11 @@ export function openHermesSocket(attach: HermesAttach): Promise<HermesSocket> {
 
       for (const cb of handlers) cb(ev)
     })
-    gw.on('request', (req: { fail?: (code: number, message: string) => void }) => {
+    gw.on('request', (req: HermesServerRequest) => {
+      for (const cb of requestHandlers) {
+        if (cb(req)) return
+      }
+
       req.fail?.(-32601, 'hermesbot de escritorio no contesta a esta petición')
     })
     gw.on('exit', () => fail(new Error('Se cerró la conexión con Hermes.')))

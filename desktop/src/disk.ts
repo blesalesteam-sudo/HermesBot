@@ -23,6 +23,8 @@ export interface DeskData {
   messages: Record<string, ChatMessage[]>
   /** Clave `${motor}:${bot}`. */
   sessions: Record<string, string>
+  /** Herramientas que Dani permitió para siempre, en este Mac. */
+  alwaysAllow: string[]
   archive: ArchivedChat[]
 }
 
@@ -34,11 +36,12 @@ export function freshData(): DeskData {
 
   return {
     version: 1,
-    engineId: 'claude-code',
+    engineId: 'hermes',
     user,
     bots: DEFAULT_BOTS.map(bot => ({ ...bot })),
     messages,
     sessions: {},
+    alwaysAllow: [],
     archive: []
   }
 }
@@ -97,11 +100,15 @@ export function normalize(raw: unknown): DeskData {
     }
   }
 
+  if (Array.isArray(data.alwaysAllow)) {
+    base.alwaysAllow = [...new Set(data.alwaysAllow.filter((name): name is string => typeof name === 'string' && name.length > 0 && name.length < 80))]
+  }
+
   if (Array.isArray(data.archive)) {
     base.archive = data.archive.filter(c => c && c.id && c.botId && Array.isArray(c.messages)).map(c => ({
       id: String(c.id),
       botId: String(c.botId),
-      engineId: isEngineId(c.engineId) ? c.engineId : 'claude-code',
+      engineId: isEngineId(c.engineId) ? c.engineId : 'hermes',
       title: String(c.title || 'Conversación').slice(0, 80),
       ts: Number(c.ts) || Date.now(),
       sessionId: c.sessionId ? String(c.sessionId) : undefined,

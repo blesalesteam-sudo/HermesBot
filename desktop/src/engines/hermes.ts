@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { HERMES_HELP, HERMES_NEEDS_TOKEN } from './copy.ts'
 import { desktopPath, findBinary, hermesExtraPaths } from './find-cli.ts'
 import { toolLabel } from './tool-label.ts'
-import type { Engine, TurnHooks, TurnInput, TurnResult } from './types.ts'
+import type { Engine, PermissionChoice, TurnHooks, TurnInput, TurnResult } from './types.ts'
 
 // El tipo real vive en hermes-link; aquí solo hace falta esta forma.
 interface HermesEvent {
@@ -16,9 +16,17 @@ interface HermesEvent {
   payload?: Record<string, unknown>
 }
 
+interface HermesServerRequest {
+  method: string
+  params: Record<string, unknown>
+  respond: (result: Record<string, unknown>) => void
+  fail: (code: number, message: string) => void
+}
+
 interface HermesSocket {
   request(method: string, params: Record<string, unknown>): Promise<unknown>
   onEvent(cb: (ev: HermesEvent) => void): () => void
+  onRequest?(cb: (req: HermesServerRequest) => boolean): () => void
   close(): void
 }
 
@@ -92,7 +100,7 @@ function bridgeAttach(env: NodeJS.ProcessEnv): HermesAttach | null {
 }
 
 /**
- * Segundo motor: el Hermes que ya usa la web (protocolo hermes-gateway-v1).
+ * Motor con el que arranca la ventana: el Hermes de la web (protocolo hermes-gateway-v1).
  * Si en el Mac no está, se queda seleccionable y explica cómo arrancarlo.
  * No sustituye a la web.
  */
@@ -139,7 +147,7 @@ export function createHermesEngine(deps: HermesDeps = {}): Engine {
   return {
     id: 'hermes',
     label: 'Hermes',
-    blurb: 'El motor de la web. Solo si Hermes está en marcha en este Mac.',
+    blurb: 'El motor con el que arranca, el mismo que la web: Hermes y la suscripción de OpenAI.',
     async check() {
       const url = env.HERMES_CORE_URL?.trim()
       const token = env.HERMES_INTERNAL_TOKEN?.trim()
@@ -189,8 +197,8 @@ export function createHermesEngine(deps: HermesDeps = {}): Engine {
       }
 
       hooks.onSession(sid)
-
-      const turn = waitTurn(sock, sid, input, hooks)
+      const stopRequests = sock.onRequest?.(req => handleServerRequest(req, input, hooks)) ?? (() => undefined)
+      const turn = waitTurn(sock, sid, input, hooks, stopRequests)
 
       const persona = input.persona?.trim()
         ? `[Contexto: eres ${input.botName}. ${input.persona} Respondes en español.]\n\n`
@@ -206,19 +214,119 @@ export function createHermesEngine(deps: HermesDeps = {}): Engine {
           submission_id: randomUUID(),
           queued: true
         })
+        await turn.done
       } catch (error) {
         turn.stop()
         throw error
+      } finally {
+        stopRequests()
       }
-
-      await turn.done
 
       return { sessionId: sid, aborted: input.signal.aborted }
     }
   }
 }
 
-function waitTurn(sock: HermesSocket, sid: string, input: TurnInput, hooks: TurnHooks): { done: Promise<void>; stop: () => void } {
+function hermesChoice(choice: PermissionChoice): 'once' | 'session' | 'always' | 'deny' {
+  if (choice === 'allow') return 'once'
+  if (choice === 'session' || choice === 'always' || choice === 'deny') return choice
+
+  return 'deny'
+}
+
+async function answerEvent(sock: HermesSocket, ev: HermesEvent, input: TurnInput, hooks: TurnHooks) {
+  const payload = ev.payload ?? {}
+  const control = {
+    session_id: String(ev.session_id ?? payload.session_id ?? ''),
+    prompt_id: String(payload.prompt_id ?? ''),
+    execution_generation: Number(payload.execution_generation ?? 0)
+  }
+
+  if (ev.type === 'approval.request') {
+    const name = String(payload.tool_name ?? payload.command ?? 'hermes')
+    const choice = hooks.onPermission
+      ? await hooks.onPermission({
+        id: control.prompt_id || name,
+        name,
+        title: 'Hermes pide permiso para continuar',
+        command: payload.command ? String(payload.command) : undefined,
+        detail: payload.description ? String(payload.description) : undefined
+      })
+      : 'deny'
+
+    await sock.request('approval.respond', { ...control, choice: hermesChoice(choice) }).catch(() => undefined)
+
+    return
+  }
+
+  const question = String(payload.question ?? (Array.isArray(payload.questions) ? (payload.questions[0] as { question?: string } | undefined)?.question : '') ?? 'Hermes tiene una duda')
+  const choices = Array.isArray(payload.choices) ? payload.choices.map(String) : undefined
+  const answer = hooks.onClarify
+    ? await hooks.onClarify({ id: control.prompt_id || 'pregunta', question, choices })
+    : null
+
+  await sock.request('clarify.respond', { ...control, answer: answer ?? '' }).catch(() => undefined)
+}
+
+function handleServerRequest(req: HermesServerRequest, input: TurnInput, hooks: TurnHooks): boolean {
+  if (req.method !== 'approval' && req.method !== 'clarify' && req.method !== 'secret' && req.method !== 'sudo') return false
+
+  void (async () => {
+    try {
+      if (req.method === 'approval') {
+        const name = String(req.params.tool_name ?? req.params.command ?? 'hermes')
+        const choice = hooks.onPermission
+          ? await hooks.onPermission({
+            id: String(req.params.request_id ?? name),
+            name,
+            title: 'Hermes pide permiso para continuar',
+            command: req.params.command ? String(req.params.command) : undefined,
+            detail: req.params.description ? String(req.params.description) : undefined
+          })
+          : 'deny'
+
+        req.respond({ choice: hermesChoice(choice) })
+
+        return
+      }
+
+      if (req.method === 'clarify') {
+        const questions = Array.isArray(req.params.questions) ? req.params.questions as { qid?: string; question?: string; choices?: string[] }[] : []
+        const first = questions[0]
+        const answer = hooks.onClarify
+          ? await hooks.onClarify({
+            id: String(first?.qid ?? 'pregunta'),
+            question: String(first?.question ?? 'Hermes tiene una duda'),
+            choices: first?.choices
+          })
+          : null
+        const answers: Record<string, string | null> = {}
+
+        for (const question of questions) answers[String(question.qid ?? 'q')] = answer
+
+        req.respond({ answers, outcome: answer == null ? 'cancelled' : 'submitted' })
+
+        return
+      }
+
+      const secret = hooks.onSecret
+        ? await hooks.onSecret({
+          id: String(req.params.env_var ?? req.method),
+          title: String(req.params.prompt ?? req.params.command ?? 'Hermes pide un dato privado'),
+          detail: req.params.env_var ? String(req.params.env_var) : undefined
+        })
+        : null
+
+      req.respond({ value: secret ?? '' })
+    } catch {
+      req.fail(-32603, 'hermesbot no pudo enseñar la pregunta')
+    }
+  })()
+
+  return true
+}
+
+function waitTurn(sock: HermesSocket, sid: string, input: TurnInput, hooks: TurnHooks, stopRequests: () => void): { done: Promise<void>; stop: () => void } {
   let stop: () => void = () => undefined
   const done = new Promise<void>((resolve, reject) => {
     let settled = false
@@ -270,12 +378,17 @@ function waitTurn(sock: HermesSocket, sid: string, input: TurnInput, hooks: Turn
         if (!failed && !gotText && typeof payload.text === 'string' && payload.text) hooks.onText(payload.text)
 
         finish(failed ? new Error(`Hermes no pudo terminar (${String(payload.error ?? outcome).slice(0, 200)}).`) : undefined)
+      } else if (ev.type === 'approval.request' || ev.type === 'clarify.request') {
+        void answerEvent(sock, ev, input, hooks)
       } else if (ev.type === 'error') {
         finish(new Error(`Hermes avisó de un error: ${String(payload.message ?? payload.error ?? 'desconocido').slice(0, 300)}`))
       }
     })
 
-    stop = () => finish()
+    stop = () => {
+      stopRequests()
+      finish()
+    }
 
     if (input.signal.aborted) onAbort()
     else input.signal.addEventListener('abort', onAbort, { once: true })

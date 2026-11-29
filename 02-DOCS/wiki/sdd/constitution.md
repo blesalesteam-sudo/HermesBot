@@ -18,8 +18,9 @@ version: draft
 ## Hechos que ya dijo Dani
 
 - Quiere la misma conversación que ya usa, en una ventana de su Mac.
-- El motor de esa ventana es su suscripción de Claude. Hermes queda como segunda opción.
-- Nada de esa ventana se guarda en la nube.
+- El motor principal es Hermes, conectado a su suscripción de OpenAI, igual que en la web. Claude Code y el motor de prueba son alternativas, no el punto de partida.
+- Dani y Ezequiel usan la ventana, cada uno con su usuario, viendo el mismo chat en vivo cuando están conectados al servidor de la web. El motor de ese modo es el del servidor, no una suscripción distinta por persona.
+- Sin servidor, la ventana sigue en el Mac: Hermes si está en marcha, y Claude Code solo si se elige en Ajustes.
 - El código va por ramas y pull request. La rama por defecto no se toca directo.
 - Habla en palabras llanas, no en jerga.
 
@@ -48,7 +49,7 @@ version: draft
 ## 5. Secretos y la suscripción
 
 11. Ninguna clave se guarda en el repositorio. Si hace falta una, vive fuera, en el Mac de quien la usa.
-12. La suscripción de Claude es solo para Dani, en su propio Mac. No se ofrece a otra persona ni se convierte en un servicio.
+12. La suscripción de Claude, si se elige como alternativa, es solo en el Mac de quien la tiene instalada. No se ofrece a otra persona ni se convierte en un servicio. El chat compartido usa el motor del servidor.
 
 ## 6. La pantalla
 
@@ -74,7 +75,7 @@ Un cambio se fusiona solo si se cumple todo esto:
 
 Dani tiene que contestar estas antes de quitar `status: draft`. Hasta entonces estas reglas son una propuesta.
 
-1. ¿La ventana del Mac es solo tuya, o tu socio también la abre en el suyo con su propia suscripción?
+1. Respondida el 2026-11-29: la usan Dani y Ezequiel, cada uno con su usuario, sincronizados con el servidor. El motor es el del servidor (Hermes y la suscripción de OpenAI), no una suscripción por persona.
 2. ¿Basta con que pasen los tests que ya hay, o quieres un mínimo de cobertura (un porcentaje)?
 3. ¿La pantalla se queda siempre en español, también los errores?
 4. ¿La app del Mac se queda sin firma (clic derecho, Abrir) o más adelante se firma?
@@ -86,3 +87,4 @@ Dani tiene que contestar estas antes de quitar `status: draft`. Hasta entonces e
 |------|---------|--------|-----|
 | 2026-11-28 | draft | `rsc onboard` dejó el esqueleto. | Hacía falta un sitio para las reglas. |
 | 2026-11-28 | draft | Se rellenó el borrador con lo que Dani ya había pedido. Sigue sin ratificar. | La fase `constitution` completa el texto; ratificarlo es un sí de Dani. |
+| 2026-11-29 | draft | Hermes es el motor de inicio. La pregunta 1 queda respondida: Dani y Ezequiel, motor del servidor. Sigue sin ratificar. | Corrección de Dani: Claude Code no es el motor de inicio y no hay una suscripción por persona. |

@@ -21,56 +21,62 @@ El código de la ventana se escribió antes de instalar el arnés. No se ha tira
 
 ## Problem & why
 
-Dani habla con su agente en una web que vive fuera de su Mac y que pide, para pensar, una clave de pago por uso o el Hermes del servidor. En su Mac ya tiene la sesión de Claude, la de su suscripción. Quiere la misma conversación en una ventana de ese Mac, sin subir el historial a ningún sitio.
+Dani y Ezequiel hablan con sus bots en una web. El motor de esa web es Hermes, con la suscripción de OpenAI. Quieren la misma pantalla en una ventana del Mac. Si conectan el servidor, es el mismo chat y el mismo motor. Si no hay servidor, la ventana arranca también con Hermes y guarda la conversación en el Mac. Claude Code es otra opción de esa ventana, no el motor de inicio.
 
 ## Cost of not building it
 
-Sin la ventana, cada charla personal o se queda en la web compartida o se hace en la Terminal de Claude, sin el chat que ya conoce. El historial no está en su Mac y cada respuesta puede acabar en una factura distinta de la suscripción.
+Sin la ventana, el chat compartido solo se abre en el navegador. En el Mac no hay una ventana que arranque con el mismo motor y, sin servidor, no queda una copia de la conversación en ese ordenador.
 
 ## The cheapest alternative
 
-Abrir `claude` en la Terminal y hablar allí. Cubre la suscripción y no pide una clave. No basta: no es el chat que ya usa, no guarda las conversaciones de los bots en la app, y no deja cambiar a Hermes desde Ajustes.
+Dejar solo la web. Cubre a las dos personas y el motor Hermes. No basta cuando uno quiere la ventana en el Mac sin depender del navegador, ni cuando no hay servidor y la conversación tiene que quedarse en ese Mac.
 
 ## Goals
 
 - Dani abre una ventana en su Mac y escribe como en el chat que ya conoce.
-- La respuesta llega poco a poco, y puede pararla.
-- Si cierra y vuelve a abrir, la conversación sigue, solo en ese Mac.
-- Si falta Claude o no hay sesión, la ventana lo dice en español y muestra el comando para arreglarlo.
-- Puede elegir Hermes en Ajustes. Si Hermes no está, la ventana lo explica y la web sigue igual.
+- El motor con el que arranca es Hermes, el mismo papel que en la web (allí va con la suscripción de OpenAI). Claude Code y el de prueba se eligen aparte.
+- La respuesta llega poco a poco, se puede parar, y si Hermes pide permiso o hace una pregunta, la tarjeta espera la respuesta de verdad.
+- Dani y Ezequiel, cada uno en su Mac, entran con su usuario al servidor y ven el mismo chat a la vez. El motor de ese modo es el del servidor.
+- Sin servidor, la ventana sigue en el Mac y guarda la conversación allí.
+- Si falta el motor elegido, la ventana lo dice en español y muestra el comando para arreglarlo.
 
 ## Non-goals / out of scope
 
-- No se ofrece la suscripción a otra persona ni se monta un servicio.
-- No se mueve WhatsApp, Telegram, los widgets ni las copias de la web a la ventana.
+- No se ofrece una suscripción personal a otra persona ni se monta un servicio nuevo. Conectados al servidor, no hay una suscripción distinta por persona: manda el motor del servidor.
+- En la ventana local no se programan rutinas. En el servidor siguen como en la web.
+- WhatsApp, Telegram, los widgets y las copias no se rehacen en local: al estar conectados al servidor funcionan como en la web; en local se dice que son solo de la web.
 - No se firma la app con una cuenta de Apple.
-- No se prueba la sesión real de Claude de Dani en la máquina donde se escribió el código.
-- No se borra ni se reescribe la web, salvo el enganche mínimo para que la misma pantalla hable con la ventana.
+- No se prueba la sesión real de Claude ni la de OpenAI de Dani en la máquina donde se escribió el código.
+- No se borra ni se reescribe la web, salvo el enganche mínimo para que la misma pantalla hable con la ventana o con el servidor.
 
 ## Users & context
 
-Dani, en su MacBook con Apple Silicon, con Claude ya instalado o a punto de instalarlo. No es programador: abre la Terminal solo para los comandos que la propia ventana le escribe. Su socio sigue en la web; esta ventana no es para él salvo que Dani lo diga al ratificar la constitución.
+Dani y Ezequiel, cada uno en su Mac. No programan: abren la Terminal solo para los comandos que les escribe la propia ventana. En el servidor cada uno entra con su usuario y ve el mismo chat. En local, sin servidor, la ventana es de ese Mac.
 
 ## What the user can do
 
-Dani, con la ventana abierta en su Mac, puede escribir a un bot, parar la respuesta, empezar otra conversación, recuperar una anterior, y en Ajustes cambiar el motor entre Claude, Hermes y uno de prueba. Nadie más entra: no hay usuario y contraseña en la ventana. No puede, desde esta ventana, ofrecer el chat a un tercero.
+Con la ventana en local, Dani escribe a un bot, para la respuesta, empieza otra conversación y en Ajustes elige Hermes (el de inicio), Claude Code o el de prueba. Si Hermes pide permiso, puede permitirlo una vez, solo en esa conversación de ese bot, o para siempre en ese Mac. Si hace una pregunta o pide un dato privado, la respuesta que se escribe llega al motor y no se tira.
+
+Con la ventana conectada al servidor, Dani o Ezequiel ponen la dirección, entran con su usuario y su contraseña, y a partir de ahí hacen lo mismo que en la web: el mismo chat, la misma presencia y, en Inteligencia, las mismas cuentas y modelos. Cada uno cierra su sesión en su Mac.
 
 ## What result they get
 
 La referencia es el chat que Dani ya usa en la web (la misma lista de bots, la misma caja de escribir, Ajustes). No hay un dibujo nuevo aprobado por él.
 
-- Con el motor de prueba, lo que escribió aparece en el hilo y, debajo, una respuesta que cita esas palabras y avisa de que es de prueba.
-- Con Claude listo, la respuesta es la de su suscripción y llega en trozos.
-- Sin Claude, un recuadro en español contiene las líneas `npm install -g @anthropic-ai/claude-code` y `claude`.
-- Sin sesión, el recuadro contiene la línea `claude` para entrar.
-- Si el entorno trae `ANTHROPIC_API_KEY`, un aviso dice que esa clave se usaría en lugar de la suscripción.
+- Al abrir por primera vez, el motor marcado es Hermes, no Claude.
+- Con el motor de prueba, lo que escribió aparece en el hilo y, debajo, una respuesta que cita esas palabras y avisa de que es de prueba. Una foto adjunta se ve en pequeño. Un archivo que el bot deja dentro de la carpeta de la app se puede abrir, y no se puede pedir un archivo de fuera de esa carpeta.
+- Con Hermes listo, la respuesta llega en trozos. Una petición de permiso o una pregunta se queda a la vista hasta que se contesta.
+- Con Claude elegido y listo, la respuesta es la de esa suscripción y llega en trozos. Sin Claude, el recuadro contiene `npm install -g @anthropic-ai/claude-code` y `claude`. Sin sesión, contiene `claude`. Si hay `ANTHROPIC_API_KEY`, un aviso dice que esa clave se usaría en lugar de la suscripción.
+- Conectados al servidor, los dos ven el mensaje del otro sin recargar, y Ajustes → Inteligencia habla con el servidor como la web.
+- Si la ventana está detrás de otra o tapada cuando el bot termina, sale un aviso del sistema. Si está delante, no.
 
 ## What it must respect
 
 - La web de los socios sigue abriendo, entrando y hablando con Hermes. Mirado en el código que ya había y en que el typecheck de la web pasa.
-- El historial de la ventana no sale del Mac.
+- Sin servidor, el historial se queda en el Mac. Conectados, el historial es el del servidor, el mismo que la web.
 - La página no puede leer el disco ni lanzar programas por su cuenta. Solo el proceso de la ventana lo hace, y la página le habla por un puente cerrado.
-- La suscripción es personal. Está escrito en el README de la ventana y en la constitución (borrador).
+- La suscripción de Claude, cuando se usa, no se comparte. El chat de los dos usa el motor del servidor.
+- Las rutinas no se inventan en local.
 - No había decisiones previas en `02-DOCS/wiki/sdd/decisions.md` cuando se escribió este contrato. El diario de abajo es el primero.
 
 ## How it proves it
@@ -78,7 +84,7 @@ La referencia es el chat que Dani ya usa en la web (la misma lista de bots, la m
 1. `cd desktop && npm test` — la salida tiene que decir que los tests pasan, y entre ellos: el texto de instalar Claude, el aviso de la clave, una respuesta de prueba que se puede parar, y una conversación que se vuelve a leer del disco.
 2. `cd desktop && npm run typecheck` y `cd web && npm run typecheck` — terminan sin errores.
 3. Con el motor de prueba, se abre la ventana y se lee en pantalla la frase escrita y el principio de la respuesta de prueba. Esa lectura queda anotada en el diario de progreso.
-4. La sesión real de Claude no forma parte de esta prueba. Queda pendiente en el Mac de Dani.
+4. La sesión real de OpenAI y la de Claude no forman parte de esta prueba. Quedan pendientes en el Mac de Dani. El permiso, la pregunta y los trozos de Hermes se prueban con un enchufe fingido.
 
 ## Behaviour
 
@@ -95,11 +101,17 @@ La referencia es el chat que Dani ya usa en la web (la misma lista de bots, la m
 - Given `ANTHROPIC_API_KEY` en el entorno y Claude con sesión, When se comprueba el motor, Then hay un aviso que nombra `ANTHROPIC_API_KEY` y la palabra «suscripción», y el motor sigue listo.
 - Given la web, When se ejecuta su typecheck, Then termina sin errores.
 - Given un mensaje que no es una orden conocida, When llega al puente de la ventana, Then se ignora.
+- Given una tarjeta de permiso, When se permite para siempre, Then al volver a abrir los datos esa herramienta ya no pregunta, y si solo se permite en esta conversación, otro bot o una conversación nueva sí preguntan.
+- Given una pregunta o un dato privado, When se escribe la respuesta, Then el motor la recibe tal cual. El dato privado no se copia en el hilo.
+- Given una imagen con miniatura, When se envía, Then el mensaje guarda esa miniatura. Given un archivo del bot dentro de la carpeta de la app, When termina la respuesta, Then el mensaje tiene una dirección que no sale de esa carpeta. Una dirección con `..` no abre nada.
+- Given la ventana sin foco, When el bot termina una respuesta, Then corresponde avisar. Given la ventana delante, When termina, Then no corresponde.
+- Given dos personas en el servidor de prueba, When una escribe, Then la otra recibe el mismo mensaje. Given la ventana puenteada a ese servidor, When entra con su usuario, Then también lo recibe.
+- Given Ajustes en local, When se abre Aplicaciones, Widgets, Capturador o Copias, Then se lee que es solo de la web. En Capacidades y en Rutinas se lee que en local mandan los MCP y las habilidades de `.claude`. En la web, sin motor de escritorio, esas pantallas siguen como estaban.
 
 ## Points to clarify
 
 - **suposición tomada** — la referencia visual es el chat de la web, porque Dani pidió reutilizarlo y no hay un dibujo aparte. *Base:* el encargo original. *Riesgo:* si quería otra pantalla, el criterio de «la misma caja de escribir» cambia.
 - **suposición tomada** — el motor de prueba se puede elegir en Ajustes, no solo existe para la máquina de desarrollo. *Base:* así Dani puede ver la ventana sin gastar la suscripción. *Riesgo:* si no lo quiere visible, se esconde y el criterio de los tres motores cambia.
 - **decisión diferida** — firmar la app con una cuenta de Apple. Fuera de este ciclo; la ventana se abre con clic derecho la primera vez.
-- **pregunta abierta** — ¿tu socio abre esta ventana en su Mac, con su suscripción, o solo tú? Está también en la constitución, pregunta 1.
+- **suposición tomada** — Dani y Ezequiel comparten el servidor; ninguno lleva su propia suscripción dentro de ese modo. *Base:* corrección del 2026-11-29. *Riesgo:* si más adelante quieren otra cosa, este criterio se reabre. No se implementa una suscripción por persona.
 - **área no formulable** — qué herramientas del Mac debe poder usar Claude sin preguntar y cuáles siempre preguntan. Se nota que hará falta, y todavía no está cerrado más allá de «leer no pregunta, ejecutar pregunta».
