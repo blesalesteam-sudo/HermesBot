@@ -30,11 +30,23 @@ Anclar la web al Dock desde Safari («Añadir al Dock», macOS 14 o posterior) o
 
 ## Objetivos
 
+- **Alcance de la fase 1 (aclaración de Dani, 2026-11-29):** el `.dmg` es EXACTAMENTE la estructura que hoy tiene la web de OpenBot en Railway (`hermesbot-next`): la ventana muestra esa web tal cual, con la misma interfaz, los mismos usuarios y el mismo servidor, sin añadir ni cambiar funciones. Solo se añade lo imprescindible para ser una ventana: pedir, guardar y cambiar la dirección del servidor, abrir enlaces externos en el navegador, no actualizarse sola, nombre e icono, y los avisos nativos que la base ya trae. Las mejoras van en una fase posterior (ver «Fuera de alcance de la fase 1»).
 - Dani abre un icono en el Mac y ve la misma pantalla que la web de OpenBot.
 - Ezequiel, en su Mac, entra con su usuario y ve el mismo trabajo.
 - El motor es el del servidor (Hermes con la suscripción de OpenAI). La ventana no arranca nada en el Mac.
 - El Dock y el menú dicen OpenBot y enseñan el logo de OpenBot.
 - Se instala arrastrando un `.dmg` a Aplicaciones, sin firma de Apple en este ciclo, y lo construye y publica un workflow de GitHub Actions lanzado a mano.
+
+## Fuera de alcance de la fase 1 (para la fase de mejora)
+
+Aclaración de Dani, 2026-11-29: primero la ventana idéntica a la web de Railway. Nada de esto se construye ahora; queda anotado para una spec posterior, que se escribirá cuando Dani la pida:
+
+- Lo mejor de **Hermes Agent**: capacidades del agente que hoy no se ven en la web de OpenBot.
+- Lo mejor de **OpenMausBot**: lo que su app tiene y la web de OpenBot no (varios lugares o servidores en una barra lateral, copia local, atajo global de dictado, abrir al iniciar sesión, control del ordenador, etc.). La carcasa trae parte de esto y la fase 1 lo **desactiva**.
+- Lo mejor de **openbot.run**.
+- Un autoactualizador propio, firma y notarización de Apple, y Windows/Linux (ya diferidos más abajo).
+
+Regla para la fase 1: si algo no está en la web de Railway, no aparece en la ventana, salvo lo imprescindible de la lista del objetivo.
 
 ## Fuera de alcance
 
@@ -66,6 +78,7 @@ Dani y Ezequiel, cada uno en su Mac, con usuario propio ya creado en el servidor
 La referencia es la web de OpenBot que ya usan, no un dibujo nuevo.
 
 - El Dock y la barra de menús dicen **OpenBot** y enseñan el logo de OpenBot (el de `hermesbot-next/overlay/scripts/logo/gen-openbot-logo.mjs`, variante `mac`; el mismo trazo que `OpenBotMark.tsx` y `/openbot-logo.svg`).
+- La ventana no añade nada a la web: ni barra lateral de lugares (no aparece «Este Mac» ni otros servidores), ni atajo global de dictado, ni «abrir al iniciar sesión» en el menú. Lo único propio de la ventana es `OpenBot > Cambiar servidor…` y la pantalla donde se escribe la dirección.
 - Tras entrar, la lista de bots y el chat son los del servidor, los mismos que en la web.
 - Lo que escribe uno lo ve el otro sin recargar, igual que en la web.
 - Si el servidor no contesta, se lee un aviso en español con «Reintentar» y «Cambiar servidor…», y no aparece un chat vacío hecho en el Mac.
@@ -193,6 +206,7 @@ Cada uno es sí o no. `[Linux]` se comprueba en la máquina de desarrollo o el C
 15. **[Mac, tras fusionar]** Given la pull request fusionada, When Dani lanza el workflow con una versión, Then aparece el release `openbot-mac-v<versión>` con un solo `.dmg` universal y su `.sha256`; si el universal no se pudo construir, con un `.dmg` por arquitectura y dicho en la ficha.
 16. **[Linux]** Given `node --test openbot-mac/test/`, When se ejecuta, Then todo pasa, y la salida se guarda como evidencia.
 17. **[Linux]** Given la web de OpenBot, When se usa como hasta ahora, Then entrar y hablar con el bot principal sigue igual, y `git diff` de la rama no toca `hermesbot-next/`, `web/` ni Railway.
+18. **[Mac]** Given la app abierta con la sesión iniciada, When se compara con la web de OpenBot de Railway en el navegador, Then la interfaz, los usuarios y los datos son los mismos, y la ventana no muestra barra lateral de lugares, ni pide permisos ni registra atajos de teclado globales por su cuenta, ni ofrece funciones que la web no tiene.
 
 ## Lo que NO se puede verificar en Linux
 
