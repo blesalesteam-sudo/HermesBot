@@ -11,7 +11,7 @@ status: borrador
 
 # Spec — Ventana de OpenBot en el Mac
 
-> Slug: `openbot-escritorio-mac` · Status: borrador, a la espera de Dani (la versión corta del 2026-11-29 estaba aprobada; esta la concreta y añade decisiones nuevas, marcadas como propuestas) · Created: 2026-11-29
+> Slug: `openbot-escritorio-mac` · Status: las tres decisiones de diseño (carpeta `openbot-mac/`, `.dmg` universal, sin actualizador) están aprobadas por Dani el 2026-11-29, opción A, porque ya están así en el código · Created: 2026-11-29
 > Inherits: [constitution](../constitution.md) (ratificada v1.0.0, 2026-11-29)
 > Sustituye a `escritorio-electron.md`, que se hizo sobre la beta antigua.
 > Fuente de los hechos sobre la carcasa: `02-DOCS/wiki/openbot/investigacion-fase0.md` y una lectura del código de OpenMausBot en el commit fijado `83d18e3af95960a9791aacd662c0d6e38a929934` (el mismo `OMB_COMMIT` de `hermesbot-next/Dockerfile`), hecha el 2026-11-29. Nada de esto se ha ejecutado todavía: esta máquina es Linux.
@@ -96,9 +96,13 @@ La referencia es la web de OpenBot que ya usan, no un dibujo nuevo.
 - Sin claves en el repositorio ni en el workflow en claro (principio 11). Sin firma de pago ni notarización (principio 12).
 - Commits sin emoji y sin `Co-Authored-By` de una IA (principios 9 y 10). Rama y pull request (principio 8).
 
-## Decisiones de diseño (propuestas; las ratificables van al diario)
+## Decisiones de diseño
+
+Dani aprobó el 2026-11-29 la opción A de estas tres, porque ya están implementadas así: la carpeta `openbot-mac/` en la raíz (D1), un solo `.dmg` universal (`04-mac-dmg.patch`, D4) y sin actualizador (`02-sin-actualizador.patch`, `publish: null`).
 
 ### D1. Dónde vive el código: carpeta `openbot-mac/` en la raíz
+
+Aprobada por Dani el 2026-11-29, opción A (`openbot-mac/` en la raíz, no `hermesbot-next/mac/`).
 
 - `openbot-mac/scripts/` (descargar, parchear, construir), `openbot-mac/patches/` (parches sobre la carcasa), `openbot-mac/overlay/` (archivos nuevos: pantalla de inicio, textos en español, icono generado), `openbot-mac/test/`.
 - **Por qué no dentro de `hermesbot-next/`:** `hermesbot-next/railway.json` tiene `watchPatterns: ["/hermesbot-next/**"]`. Cualquier archivo que se añada ahí redespliega el servidor de Railway aunque no cambie nada del servidor, y está prohibido tocar Railway. Una carpeta hermana evita ese riesgo sin coste.
@@ -115,7 +119,7 @@ Se aplican **cuatro parches** en `openbot-mac/patches/`, con `patch -p1 --batch 
 | Parche | Qué hace |
 |---|---|
 | `01-identidad` | `package.json` (nombre, descripción, versión por defecto) y `electron-builder.yml`: `appId: com.openbot.mac`, `productName: OpenBot`, `artifactName: OpenBot-${version}-${arch}.${ext}`. Quita `protocols: openmausbot` (no ha de robar el esquema de la app de ellos) y los textos de permisos que no usamos; deja solo el del micrófono, en español. |
-| `02-sin-actualizador` | Quita `publish:` (apunta a `milind-soni/OpenMausBot`) y por tanto `app-update.yml`; hace inocuos `startUpdater(...)` y el registro de sus IPC en `main.mjs`; retira `afterPack` y las `extraResources` de piezas que no empaquetamos. |
+| `02-sin-actualizador` | Aprobada por Dani el 2026-11-29, opción A (quitarlo, no apuntarlo a nuestro repositorio). Quita `publish:` (queda `publish: null`; antes apuntaba a `milind-soni/OpenMausBot`) y por tanto `app-update.yml`; hace inocuos `startUpdater(...)` y el registro de sus IPC en `main.mjs`; retira `afterPack` y las `extraResources` de piezas que no empaquetamos. |
 | `03-abrir-openbot` | En el arranque empaquetado no inicia servidor local, ni CUA, ni la nube, ni el escritorio gestionado; abre la dirección guardada o, si no hay, la de por defecto (como entorno remoto activo de la base), pasando por la pantalla de carga de `overlay/`; el fallo de carga lo atiende ese aviso y no el de la base. Añade `OpenBot > Cambiar servidor…`. |
 | `04-mac-dmg` | `mac.target` solo `dmg`, `arch: universal`, sin `notarize` ni `hardenedRuntime`, con firma ad hoc (ver D4). |
 
@@ -132,7 +136,9 @@ Regla de tamaño, para que siga siendo «parches pequeños»: entre los cuatro, 
 
 ### D4. Formato del `.dmg`: **universal**
 
-- Decisión: **un solo `.dmg` universal** (`arm64` + `x64`).
+Aprobada por Dani el 2026-11-29, opción A (un solo `.dmg` universal; el plan B por arquitectura solo si el universal no se puede construir).
+
+- Decisión: **un solo `.dmg` universal** (`arm64` + `x64`), en `04-mac-dmg.patch`.
 - Por qué la base no lo hace: su `electron-builder.yml` dice «dos archivos, no uno universal: la app es específica de la arquitectura». Esa razón son las piezas nativas por arquitectura (control del ordenador, motor de navegador, DuckDB, `cloudflared`, ayudante Swift). **Ninguna entra en nuestra ventana** (parche `02`), así que lo único que mezcla `electron-builder` es el propio Electron, que lo soporta de fábrica. Un archivo para dos personas con dos Mac distintos ahorra la pregunta «¿cuál bajo?». Coste: un `.dmg` mayor (Electron dos veces).
 - Plan B ya decidido: si el `.dmg` universal no se puede construir en el runner, el workflow pasa a `arm64` y `x64` por separado con el mismo nombre más `-arm64` / `-x64`. No hace falta nueva aprobación, pero se anota.
 - Firma ad hoc: los binarios arm64 sin ninguna firma pueden no abrirse en Apple silicon («está dañada») si se modifican tras empaquetar. La spec admite la firma **ad hoc** (`identity: "-"`, sin cuenta ni certificado) para que arranque. Eso no es firma de Apple ni notarización y no contradice el principio 12. Si el primer `.dmg` real no abre ni con ese paso, se anota como problema, no se oculta.
