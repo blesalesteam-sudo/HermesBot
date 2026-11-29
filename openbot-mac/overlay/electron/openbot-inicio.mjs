@@ -1,14 +1,23 @@
-// OpenBot (Mac): la ventana abre el servidor de Railway. Aquí se pide la dirección la primera vez, se comprueba con el
-// mismo código de la base (server-probe, server-address, saved-server), se guarda y se puede cambiar desde el menú.
+// OpenBot (Mac): la ventana abre el servidor de Railway sin preguntar (la dirección guardada, o la de openbot-config.mjs).
+// Mientras carga enseña una pantalla local con el logo (openbot-cargando.html); si falla, un aviso con «Reintentar» y
+// «Cambiar servidor…». Solo ese menú pide una dirección: se comprueba con el mismo código de la base (server-probe) y se guarda.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { probeServer } from "./server-probe.mjs";
-import { serverAnswers } from "./saved-server.mjs";
+import { URL_POR_DEFECTO } from "./openbot-config.mjs";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const EJEMPLO = "https://tu-openbot.up.railway.app";
 export const ARCHIVO = "openbot-servidor.json";
+export const CARGANDO = path.join(AQUI, "openbot-cargando.html");
+/** Lo que se espera a que el servidor conteste antes de dar el aviso de error. */
+export const ESPERA_MS = 25_000;
+export const ACCION = "openbot-accion://";
+/** La dirección que se abre sin guardada. OPENBOT_URL_POR_DEFECTO solo existe para las pruebas con un servidor falso. */
+export const direccionPorDefecto = (env = process.env) => env.OPENBOT_URL_POR_DEFECTO || URL_POR_DEFECTO;
+/** Lo que abre la ventana: la dirección guardada manda; si no hay, la de siempre. */
+export const direccionInicial = (dirDatos, env = process.env) => leerDireccion(dirDatos)?.origin ?? direccionPorDefecto(env);
 
 /** Frases cortas en español para cada problema que puede devolver probeServer / parseServerInput. */
 const TEXTOS = Object.freeze({
@@ -64,16 +73,17 @@ export async function comprobarYGuardar({ texto, fetch: fetchImpl, dir, probe = 
 }
 
 /**
- * @param {{ app, BrowserWindow, ipcMain, session, dir: () => string, icon: string, abrir: (origin: string, nombre: string) => void, log?: (line: string) => void }} deps
+ * @param {{ app, BrowserWindow, ipcMain, session, dir: () => string, icon: string, ventana: () => (import("electron").BrowserWindow | null), abrir: (origin: string, nombre: string) => void, esperaMs?: number, log?: (line: string) => void }} deps
+ *   `abrir` guarda el servidor en la base y deja creada la ventana principal SIN navegar; la carga la hace este archivo.
  */
-export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, abrir, log = () => {} }) {
+export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, ventana: principal, abrir, esperaMs = ESPERA_MS, log = () => {} }) {
   const fetchImpl = (...args) => session.defaultSession.fetch(...args);
-  let ventana = null, modo = "primera";
+  let ventana = null, destino = null, turno = 0, temporizador = null, abierto = false;
+  const enlazadas = new WeakSet();
 
-  const mostrar = (nuevoModo) => {
-    modo = nuevoModo;
+  const mostrar = () => {
     if (ventana && !ventana.isDestroyed()) { ventana.webContents.send("openbot:modo"); ventana.show(); ventana.focus(); return; }
-    ventana = new BrowserWindow({ width: 520, height: 480, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, title: "OpenBot", icon, backgroundColor: "#000000",
+    ventana = new BrowserWindow({ width: 520, height: 400, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, title: "OpenBot", icon, backgroundColor: "#000000",
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(AQUI, "openbot-inicio-preload.cjs") } });
     const esta = ventana;
     esta.removeMenu?.();
@@ -83,36 +93,75 @@ export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir,
     void esta.loadFile(path.join(AQUI, "openbot-inicio.html"));
   };
   const deEstaVentana = (evento) => Boolean(ventana && !ventana.isDestroyed() && evento.sender === ventana.webContents);
+  const mismoOrigen = (url) => { try { return Boolean(destino) && new URL(url).origin === new URL(destino).origin; } catch { return false; } };
+
+  /** Los botones de la pantalla de carga piden su acción navegando a openbot-accion://…; aquí se atienden y no se va a ningún sitio. */
+  const enlazar = (win) => {
+    if (enlazadas.has(win)) return;
+    enlazadas.add(win);
+    const wc = win.webContents;
+    wc.on("will-navigate", (evento, url) => {
+      if (!url.startsWith(ACCION)) return;
+      evento.preventDefault();
+      const accion = url.slice(ACCION.length).replace(/\/$/, "");
+      if (accion === "reintentar" && destino) navegar(destino);
+      else if (accion === "cambiar") mostrar();
+    });
+    // El servidor contestó: ya no hace falta esperar. Un 5xx (Railway despertando, servicio caído) también es un fallo.
+    wc.on("did-navigate", (_evento, url, codigo) => {
+      if (abierto || !mismoOrigen(url)) return;
+      if (codigo >= 500) return error(win);
+      abierto = true; clearTimeout(temporizador);
+    });
+    win.on("closed", () => clearTimeout(temporizador));
+  };
+
+  function error(win) {
+    turno++; clearTimeout(temporizador); abierto = false;
+    if (win.isDestroyed()) return;
+    let sitio = ""; try { sitio = new URL(destino).host; } catch {}
+    log(`inicio: ${sitio} no contesta`);
+    void win.loadFile(CARGANDO, { hash: `error=1&sitio=${encodeURIComponent(sitio)}` });
+  }
+
+  /** Pantalla de carga local; cuando ya está puesta se pide la web (la ventana sigue enseñando la de carga hasta que contesta). */
+  function navegar(origin) {
+    const win = principal();
+    if (!win || win.isDestroyed()) return;
+    destino = origin; abierto = false; clearTimeout(temporizador);
+    const mio = ++turno;
+    enlazar(win);
+    void win.loadFile(CARGANDO).then(() => {
+      if (mio !== turno || win.isDestroyed()) return;
+      temporizador = setTimeout(() => { if (mio === turno && !abierto) error(win); }, esperaMs);
+      void win.loadURL(origin).catch(() => {});
+    }, () => {});
+  }
+  const entrar = (origin, nombre) => { abrir(origin, nombre); navegar(origin); };
 
   ipcMain.handle("openbot:estado", (evento) => {
     if (!deEstaVentana(evento)) return null;
-    const guardada = leerDireccion(dir());
-    return { modo, direccion: guardada?.origin ?? "", ejemplo: EJEMPLO };
+    return { modo: "cambiar", direccion: direccionInicial(dir()), ejemplo: EJEMPLO };
   });
   ipcMain.handle("openbot:probar", async (evento, texto) => {
     if (!deEstaVentana(evento) || typeof texto !== "string") return { ok: false, mensaje: TEXTO_GENERICO };
     const resultado = await comprobarYGuardar({ texto, fetch: fetchImpl, dir: dir() }).catch((error) => { log(`inicio: ${error?.message ?? error}`); return { ok: false, mensaje: TEXTO_GENERICO }; });
-    if (resultado.ok) { const esta = ventana; abrir(resultado.origin, resultado.nombre); esta?.close(); return { ok: true }; }
+    if (resultado.ok) { const esta = ventana; entrar(resultado.origin, resultado.nombre); esta?.close(); return { ok: true }; }
     return resultado;
-  });
-  ipcMain.handle("openbot:reintentar", async (evento) => {
-    if (!deEstaVentana(evento)) return { ok: false };
-    const guardada = leerDireccion(dir());
-    if (!guardada || !(await serverAnswers(guardada.origin, fetchImpl))) return { ok: false };
-    const esta = ventana; abrir(guardada.origin, "OpenBot"); esta?.close();
-    return { ok: true };
   });
 
   return {
-    /** Al arrancar: la dirección guardada si contesta; si no contesta, el aviso; si no hay, la pantalla de inicio. */
-    async start() {
-      const guardada = leerDireccion(dir());
-      if (!guardada) return mostrar("primera");
-      if (await serverAnswers(guardada.origin, fetchImpl)) return abrir(guardada.origin, "OpenBot");
-      log(`inicio: ${new URL(guardada.origin).host} no contesta`);
-      return mostrar("caido");
-    },
+    /** Al arrancar: abre la dirección guardada, o la de por defecto, sin preguntar. */
+    start() { entrar(direccionInicial(dir()), "OpenBot"); },
     /** `OpenBot > Cambiar servidor…` */
-    change() { mostrar("cambiar"); },
+    change() { mostrar(); },
+    /** Lo llama el did-fail-load de la base: si es la web que se está abriendo, enseña el aviso y la base no hace nada más. */
+    fallo(url, codigo, descripcion) {
+      const win = principal();
+      if (!win || win.isDestroyed() || !mismoOrigen(url)) return false;
+      log(`inicio: no carga (${descripcion ?? codigo})`);
+      error(win);
+      return true;
+    },
   };
 }

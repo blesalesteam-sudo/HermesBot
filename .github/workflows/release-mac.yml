@@ -1,10 +1,16 @@
 # Release de la ventana de OpenBot para el Mac (.dmg universal, sin firma de Apple).
-# Solo se lanza a mano (Actions > Release Mac > Run workflow) con una versión X.Y.Z.
-# GitHub solo deja lanzar a mano un workflow que ya está en la rama por defecto: la primera release
-# sale después de fusionar la pull request que lo añade.
+# Dos formas de lanzarlo:
+#  - Empujando un tag `openbot-mac-vX.Y.Z` (la versión sale del nombre del tag). Un evento push de tag usa el workflow
+#    del commit etiquetado, así que funciona desde esta rama sin fusionar nada en la rama por defecto.
+#  - A mano (Actions > Release Mac > Run workflow) con una versión X.Y.Z. GitHub solo enseña ese botón si el workflow
+#    ya está en la rama por defecto.
+# En los dos casos el .dmg queda en el Release de GitHub y también como artifact del run.
 name: Release Mac
 
 on:
+  push:
+    tags:
+      - "openbot-mac-v*"
   workflow_dispatch:
     inputs:
       version:
@@ -26,15 +32,27 @@ jobs:
   pruebas:
     name: Pruebas (Linux)
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Comprobar la versión
+      # Con tag, la versión es lo que sigue a `openbot-mac-v`; a mano, la entrada. Las dos pasan por la misma comprobación.
+      - name: Sacar y comprobar la versión
+        id: version
         env:
-          VERSION: ${{ inputs.version }}
+          EVENTO: ${{ github.event_name }}
+          NOMBRE_TAG: ${{ github.ref_name }}
+          VERSION_ENTRADA: ${{ inputs.version }}
         run: |
+          if [ "$EVENTO" = "push" ]; then
+            VERSION="${NOMBRE_TAG#openbot-mac-v}"
+          else
+            VERSION="$VERSION_ENTRADA"
+          fi
           if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "La versión debe tener la forma X.Y.Z, por ejemplo 0.1.0." >&2
+            echo "La versión debe tener la forma X.Y.Z, por ejemplo 0.1.0 (el tag, openbot-mac-v0.1.0)." >&2
             exit 1
           fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -54,8 +72,9 @@ jobs:
     permissions:
       contents: write
     env:
-      VERSION: ${{ inputs.version }}
-      TAG: openbot-mac-v${{ inputs.version }}
+      VERSION: ${{ needs.pruebas.outputs.version }}
+      TAG: openbot-mac-v${{ needs.pruebas.outputs.version }}
+      EVENTO: ${{ github.event_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -65,11 +84,15 @@ jobs:
           cache: npm
           cache-dependency-path: openbot-mac/package-lock.json
 
+      # Con tag empujado, el tag ya existe (lo acaba de crear quien lo empuja): solo se comprueba que no haya release.
       - name: Comprobar que la versión no existe ya
         run: |
           if gh release view "$TAG" --repo "$REPO_RELEASES" >/dev/null 2>&1; then
             echo "Ya existe el release $TAG. Elige otra versión." >&2
             exit 1
+          fi
+          if [ "$EVENTO" = "push" ]; then
+            exit 0
           fi
           if git ls-remote --exit-code --tags "https://github.com/$REPO_RELEASES.git" "refs/tags/$TAG" >/dev/null 2>&1; then
             echo "Ya existe el tag $TAG. Elige otra versión." >&2
@@ -132,15 +155,15 @@ jobs:
           ### Instalar
           1. Baja el \`.dmg\`.
           2. Ábrelo y arrastra **OpenBot** a **Aplicaciones**.
-          3. Abre OpenBot. La primera vez te pide la dirección de tu OpenBot.
+          3. Abre OpenBot. Entra directo a tu OpenBot, sin pedirte ninguna dirección.
 
           ### Si macOS no la deja abrir
-          Esta app no lleva firma de Apple (no hay cuenta de pago), así que macOS avisa de «desarrollador no identificado».
-          1. Intenta abrir OpenBot una vez y cierra el aviso.
-          2. Ve a **Ajustes del Sistema > Privacidad y seguridad**.
-          3. Abajo, junto a «OpenBot», pulsa **Abrir igualmente** y pon tu contraseña del Mac.
-             En macOS 15 o posterior el clic derecho > Abrir ya no basta.
-          4. Último recurso, en Terminal:
+          Esta app no lleva firma de Apple (no hay cuenta de pago), así que macOS avisa de «desarrollador no identificado». Hay dos caminos:
+          1. Clic derecho (o Control + clic) en OpenBot, en Aplicaciones, y elige **Abrir**; confirma con **Abrir**.
+          2. Si no sale esa opción, intenta abrir OpenBot una vez y cierra el aviso. Ve a **Ajustes del Sistema > Privacidad y seguridad**,
+             abajo junto a «OpenBot» pulsa **Abrir igualmente** y pon tu contraseña del Mac.
+             En macOS 15 o posterior suele hacer falta este segundo camino.
+          3. Último recurso, en Terminal:
              \`xattr -dr com.apple.quarantine /Applications/OpenBot.app\`
 
           Para actualizar, baja el \`.dmg\` nuevo e instálalo encima. La app no se actualiza sola.
@@ -150,11 +173,25 @@ jobs:
           Lleva dentro la licencia y el aviso de OpenMausBot (Apache-2.0).
           FICHA
 
+      # El .dmg también queda como artifact del run, por si el Release falla o se quiere bajar desde la pestaña del run.
+      - name: Subir el .dmg como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenBot-mac-${{ needs.pruebas.outputs.version }}
+          path: |
+            ${{ runner.temp }}/omb/release/OpenBot-*.dmg
+            ${{ runner.temp }}/omb/release/OpenBot-*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      # Con tag empujado el tag ya existe y el Release se apoya en él; a mano, se crea sobre este commit.
       - name: Publicar en GitHub Releases
         run: |
+          DESTINO=(--target "$GITHUB_SHA")
+          if [ "$EVENTO" = "push" ]; then DESTINO=(); fi
           gh release create "$TAG" \
             --repo "$REPO_RELEASES" \
-            --target "$GITHUB_SHA" \
+            "${DESTINO[@]}" \
             --title "OpenBot para el Mac $VERSION" \
             --notes-file "$RUNNER_TEMP/ficha.md" \
             "$RUNNER_TEMP"/omb/release/OpenBot-*.dmg \

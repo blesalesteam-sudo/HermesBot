@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>OpenBot</title>
+<style>
+  /* Mismo fondo que la ventana de la web (window-chrome.mjs), para que no haya flash entre una y otra. */
+  :root { color-scheme: light dark; --fondo: #fcfcfc; --texto: #1c1c1e; --suave: #6b6b70; --boton: #1c1c1e; --botonTexto: #fff; --botonSuave: #e9e9ec; }
+  @media (prefers-color-scheme: dark) { :root { --fondo: #121212; --texto: #fff; --suave: #a0a0a6; --boton: #fff; --botonTexto: #000; --botonSuave: #2a2a2e; } }
+  html, body { margin: 0; height: 100%; background: var(--fondo); color: var(--texto); font: 15px/1.45 -apple-system, system-ui, sans-serif; -webkit-user-select: none; user-select: none; }
+  main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 0 32px; box-sizing: border-box; }
+  img { width: 96px; height: 96px; }
+  h1 { margin: 0; font-size: 26px; }
+  p { margin: 0; color: var(--suave); max-width: 420px; }
+  .indicador { width: 26px; height: 26px; border: 3px solid var(--botonSuave); border-top-color: var(--texto); border-radius: 50%; animation: gira .9s linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  .fila { display: flex; gap: 10px; margin-top: 6px; }
+  button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--boton); color: var(--botonTexto); cursor: pointer; }
+  button.suave { background: var(--botonSuave); color: var(--texto); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="resources/app-icon.png" alt="Logo de OpenBot">
+  <h1 id="nombre">OpenBot</h1>
+  <div id="cargando" class="indicador" role="progressbar" aria-label="Cargando"></div>
+  <p id="texto" role="status">Cargando OpenBot…</p>
+  <div id="acciones" class="fila" hidden>
+    <button id="reintentar">Reintentar</button>
+    <button id="cambiar" class="suave">Cambiar servidor…</button>
+  </div>
+</main>
+<script>
+  // Los botones piden la acción navegando a openbot-accion://…; main la intercepta (openbot-inicio.mjs) y no sale nada de la ventana.
+  const $ = (id) => document.getElementById(id);
+  const datos = new URLSearchParams(location.hash.slice(1));
+  if (datos.has("error")) {
+    const sitio = datos.get("sitio");
+    document.title = "OpenBot";
+    $("cargando").hidden = true;
+    $("acciones").hidden = false;
+    $("texto").textContent = "No se puede conectar con OpenBot" + (sitio ? " (" + sitio + ")" : "") + ". Mira que tengas conexión a internet y que el servidor esté encendido.";
+    $("reintentar").focus();
+  }
+  $("reintentar").addEventListener("click", () => { location.href = "openbot-accion://reintentar"; });
+  $("cambiar").addEventListener("click", () => { location.href = "openbot-accion://cambiar"; });
+</script>
+</body>
+</html>

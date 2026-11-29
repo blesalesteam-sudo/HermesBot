@@ -24,17 +24,19 @@ const motivoSalto =
   spawnSync("which", ["xvfb-run"]).status !== 0 ? "falta xvfb-run (apt install xvfb)" :
   !electron || !existsSync(electron) ? "falta el binario de Electron (npm ci, o node node_modules/electron/install.js)" : null;
 
-test("la pantalla de inicio ofrece «Reintentar» y «Cambiar servidor…» en español", () => {
-  const html = leer(path.join(AQUI, "..", "overlay", "electron", "openbot-inicio.html"));
-  for (const frase of ["Reintentar", "Cambiar servidor", "<html lang=\"es\""]) assert.ok(html.includes(frase), frase);
-  assert.match(html, /<title>OpenBot<\/title>/);
+test("la pantalla de «Cambiar servidor…» y la de carga/error están en español", () => {
+  const inicio = leer(path.join(AQUI, "..", "overlay", "electron", "openbot-inicio.html"));
+  for (const frase of ["Cambiar servidor", "<html lang=\"es\""]) assert.ok(inicio.includes(frase), frase);
+  const carga = leer(path.join(AQUI, "..", "overlay", "electron", "openbot-cargando.html"));
+  for (const frase of ["Reintentar", "Cambiar servidor…", "No se puede conectar con OpenBot", "Cargando OpenBot", "<html lang=\"es\""]) assert.ok(carga.includes(frase), frase);
+  assert.match(carga, /<title>OpenBot<\/title>/);
 });
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const temporal = (p) => mkdtempSync(path.join(tmpdir(), p));
 
 /** Servidor falso de OpenBot: descriptor, una página con título OpenBot y cookie con Max-Age, y un window.open externo. */
-async function servidorFalso() {
+async function servidorFalso({ retardo = 0 } = {}) {
   const visitas = [], rutas = [];
   const servidor = createServer((req, res) => {
     rutas.push(req.url);
@@ -43,13 +45,20 @@ async function servidorFalso() {
       return res.end(JSON.stringify({ environmentId: "servidor-falso", label: "OpenBot de prueba", version: "0.0.0" }));
     }
     if (req.url === "/") {
+      if (retardo) return setTimeout(() => responder(req, res), retardo);
+      responder(req, res);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  const responder = (req, res) => {
+    {
       visitas.push({ cookie: req.headers.cookie ?? null });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "sesion=abc123; Max-Age=86400; Path=/; HttpOnly" });
       return res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>OpenBot</title></head><body><h1>OpenBot falso</h1>
         <script>setTimeout(() => window.open("https://enlace-externo.invalid/ruta?x=1"), 700)</script></body></html>`);
     }
-    res.writeHead(404).end();
-  });
+  };
   await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
   const { port } = servidor.address();
   return { origin: `http://127.0.0.1:${port}`, port, visitas, rutas, cerrar: () => new Promise((r) => { servidor.close(r); servidor.closeAllConnections(); }) };
@@ -74,10 +83,10 @@ function escuchaDeElectron(raiz) {
 }
 
 /** Arranca la app y devuelve los eventos del hook. `salir()` cierra con gracia (así Chromium vuelca las cookies a disco). */
-function lanzar({ arbol, userData, home }) {
+function lanzar({ arbol, userData, home, porDefecto }) {
   const eventos = [], salida = [];
   const hijo = spawn("xvfb-run", ["-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", electron, "--no-sandbox", "--disable-gpu", `--user-data-dir=${userData}`, "-r", HOOK, arbol],
-    { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache") }, detached: true });
+    { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache"), ...(porDefecto ? { OPENBOT_URL_POR_DEFECTO: porDefecto } : {}) }, detached: true });
   let resto = "";
   hijo.stdout.on("data", (d) => {
     resto += d;
@@ -108,6 +117,7 @@ function lanzar({ arbol, userData, home }) {
       return r;
     },
     matar,
+    clic: (id) => hijo.stdin.write(`clic:${id}\n`),
   };
 }
 
@@ -122,22 +132,30 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
   const casa = () => { const h = dato(`home-${casas.length}`); casas.push(h); return h; };
   t.after(async () => { await servidor.cerrar(); rmSync(raiz, { recursive: true, force: true }); });
 
-  await t.test("sin dirección guardada abre la pantalla de inicio, titulada OpenBot, sin servidor ni puertos ni ~/.openmausbot", async () => {
+  await t.test("sin dirección guardada abre la de por defecto: primero la pantalla de carga (logo, nombre, indicador), luego la web; sin puertos ni ~/.openmausbot", async () => {
+    const lento = await servidorFalso({ retardo: 1_800 });
     const userData = dato("ud-vacio"), home = casa();
-    const app = lanzar({ arbol, userData, home });
+    const app = lanzar({ arbol, userData, home, porDefecto: lento.origin });
     try {
-      const cargada = await app.esperar((e) => e.ev === "cargada", "la pantalla de inicio");
-      assert.match(cargada.url, /^file:.*\/electron\/openbot-inicio\.html$/);
-      assert.equal(cargada.titulo, "OpenBot");
-      assert.equal(cargada.ventana, "OpenBot");
+      const carga = await app.esperar((e) => e.ev === "cargada" && /electron\/openbot-cargando\.html$/.test(e.url), "la pantalla de carga");
+      assert.equal(carga.titulo, "OpenBot");
+      assert.equal(carga.ventana, "OpenBot");
+      const captura = await app.esperar((e) => e.ev === "captura" && /electron\/openbot-cargando\.html$/.test(e.url), "una captura de la pantalla de carga");
+      assert.ok(captura.distintos > captura.total * 0.005, `se ve algo más que el fondo liso (logo, nombre, indicador): ${captura.distintos}/${captura.total}`);
+      assert.match(carga.fondo, /^#(fcfcfc|121212)$/i, "el fondo de la ventana es el de la web, sin flash blanco");
+      assert.equal(app.eventos.some((e) => e.ev === "cargada" && e.url.startsWith(lento.origin)), false, "la web aún no ha contestado");
+      const web = await app.esperar((e) => e.ev === "cargada" && e.url.startsWith(lento.origin), "la web de por defecto");
+      assert.equal(web.url, `${lento.origin}/`);
+      assert.ok(app.eventos.indexOf(carga) < app.eventos.indexOf(web), "la carga se ve antes que la web");
       await dormir(2_500); // margen para que la base arranque lo que fuera a arrancar
-      assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 1, "una sola ventana");
+      assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 1, "una sola ventana, sin preguntar nada");
+      assert.equal(app.eventos.some((e) => e.ev === "cargada" && e.url.includes("openbot-inicio")), false, "no sale la pantalla de dirección");
       const { procesos, escuchando } = escuchaDeElectron(app.hijo.pid);
       assert.ok(procesos > 0, "se encontraron los procesos de Electron");
       assert.deepEqual(escuchando, [], "la app no escucha en ningún puerto");
       assert.equal(existsSync(path.join(home, ".openmausbot")), false, "no se crea ~/.openmausbot");
-      assert.equal(existsSync(path.join(userData, ARCHIVO_SERVIDOR)), false, "no se guarda ninguna dirección");
-    } finally { const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
+      assert.equal(existsSync(path.join(userData, ARCHIVO_SERVIDOR)), false, "la de por defecto no se guarda como elegida");
+    } finally { await lento.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
   });
 
   const userData = dato("ud-guardada");
@@ -156,7 +174,7 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
       await dormir(1_500);
       assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 1, "el enlace no abre otra ventana");
       assert.equal(app.eventos.filter((e) => e.ev === "externo").length, 1);
-      assert.deepEqual([...new Set(app.eventos.filter((e) => e.ev === "cargada").map((e) => e.url))], [`${servidor.origin}/`], "la ventana no se mueve de la página del servidor");
+      assert.deepEqual([...new Set(app.eventos.filter((e) => e.ev === "cargada").map((e) => e.url.replace(/^file:.*\//, "")))], ["openbot-cargando.html", `${servidor.origin}/`], "solo la pantalla de carga y la página del servidor");
       assert.deepEqual(escuchaDeElectron(app.hijo.pid).escuchando, [], "ni puertos propios");
       assert.equal(existsSync(path.join(home, ".openmausbot")), false);
       assert.equal(servidor.visitas[0].cookie, null, "primera visita sin cookie");
@@ -181,14 +199,36 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
     } finally { await app.salir().catch((e) => { app.matar(); throw e; }); }
   });
 
-  await t.test("con la dirección guardada caída vuelve a la pantalla de inicio (el aviso con «Reintentar») y no borra la dirección", async () => {
+  await t.test("con la web caída sale «No se puede conectar con OpenBot» con Reintentar y Cambiar servidor…, y no borra la dirección", async () => {
     const caido = await servidorFalso(); const origin = caido.origin; await caido.cerrar();
     const d = dato("ud-caida"); writeFileSync(path.join(d, ARCHIVO_SERVIDOR), JSON.stringify({ origin }));
     const app = lanzar({ arbol, userData: d, home: casa() });
     try {
-      const cargada = await app.esperar((e) => e.ev === "cargada", "la pantalla de inicio");
-      assert.match(cargada.url, /openbot-inicio\.html$/);
+      const fallo = await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html#error/.test(e.url), "el aviso de error");
+      const visto = await app.esperar((e) => e.ev === "texto" && /#error/.test(e.href), "el texto del aviso");
+      assert.match(visto.texto, /No se puede conectar con OpenBot/);
+      assert.match(visto.texto, /Reintentar/);
+      assert.match(visto.texto, /Cambiar servidor…/);
       assert.equal(JSON.parse(readFileSync(path.join(d, ARCHIVO_SERVIDOR), "utf8")).origin, origin, "la dirección se conserva");
+      const antes = app.eventos.length;
+      app.clic("reintentar");
+      await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html$/.test(e.url) && app.eventos.indexOf(e) >= antes, "la pantalla de carga otra vez tras Reintentar");
+      await app.esperar((e) => e.ev === "cargada" && /#error/.test(e.url) && app.eventos.indexOf(e) >= antes, "el aviso de error otra vez (sigue caído)");
+      app.clic("cambiar");
+      const cambiar = await app.esperar((e) => e.ev === "cargada" && /openbot-inicio\.html$/.test(e.url), "la pantalla «Cambiar servidor»");
+      assert.match((await app.esperar((e) => e.ev === "texto" && /openbot-inicio\.html$/.test(e.href), "el texto de Cambiar servidor")).texto, /Cambiar servidor/);
+      assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 2, "la principal y la de Cambiar servidor");
     } finally { await app.salir().catch((e) => { app.matar(); throw e; }); }
+  });
+
+  await t.test("con la dirección guardada caída y por defecto distinta: manda la guardada (no se abre la de por defecto)", async () => {
+    const vivo = await servidorFalso();
+    const caido = await servidorFalso(); const origin = caido.origin; await caido.cerrar();
+    const d = dato("ud-manda"); writeFileSync(path.join(d, ARCHIVO_SERVIDOR), JSON.stringify({ origin }));
+    const app = lanzar({ arbol, userData: d, home: casa(), porDefecto: vivo.origin });
+    try {
+      await app.esperar((e) => e.ev === "cargada" && /#error/.test(e.url), "el aviso de la guardada");
+      assert.equal(vivo.rutas.length, 0, "no se ha pedido nada a la de por defecto");
+    } finally { await app.salir().catch((e) => { app.matar(); throw e; }); await vivo.cerrar(); }
   });
 });

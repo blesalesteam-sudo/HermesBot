@@ -26,8 +26,11 @@ test("los scripts y opciones de construir que usa el README existen", () => {
 test("el nombre del workflow, el tag y el repositorio del README coinciden con el yml", () => {
   assert.match(yml, /^name: Release Mac$/m);
   assert.ok(readme.includes("**Release Mac**"));
-  assert.match(yml, /TAG: openbot-mac-v\$\{\{ inputs\.version \}\}/);
+  assert.match(yml, /TAG: openbot-mac-v\$\{\{ needs\.pruebas\.outputs\.version \}\}/);
+  assert.match(yml, /tags:\n\s+- "openbot-mac-v\*"/);
   assert.ok(readme.includes("openbot-mac-v0.1.0"));
+  assert.ok(readme.includes("git push origin openbot-mac-v0.1.0"), "cómo publicar empujando el tag");
+  assert.ok(readme.includes("OpenBot-mac-0.1.0"), "el artifact del run");
   assert.match(yml, /REPO_RELEASES: blesalesteam-sudo\/HermesBot/);
   assert.ok(readme.includes("https://github.com/blesalesteam-sudo/HermesBot.git"));
   assert.ok(readme.includes("OpenBot-0.1.0-universal.dmg"));
@@ -38,4 +41,11 @@ test("la rama y el menú del README existen", () => {
   assert.ok(leer(RAIZ_MAC, "patches", "03-abrir-openbot.patch").includes("Cambiar servidor"));
   assert.ok(readme.includes("OpenBot > Cambiar servidor…"));
   assert.ok(leerFijado().commit);
+});
+
+test("el README ya no manda pegar la dirección y explica la de por defecto, la carga y la instalación sin firma", async () => {
+  const { URL_POR_DEFECTO } = await import("../overlay/electron/openbot-config.mjs");
+  assert.ok(readme.includes(URL_POR_DEFECTO));
+  assert.doesNotMatch(readme, /Pega la dirección|pide la dirección|Antes de nada: fusionar/);
+  for (const frase of ["Cargando OpenBot", "No se puede conectar con OpenBot", "Reintentar", "Cambiar servidor…", "clic derecho", "Ajustes del Sistema > Privacidad y seguridad", "Abrir igualmente", "Ezequiel"]) assert.ok(readme.includes(frase), frase);
 });
