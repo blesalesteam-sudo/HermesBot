@@ -3,7 +3,7 @@ type: spec
 title: Spec — Ventana de OpenBot en el Mac
 description: Contrato implementable de la app de Mac de OpenBot (carcasa Electron de OpenMausBot con parches propios, abre el servidor de Railway, .dmg sin firma por GitHub Actions).
 tags: [sdd, spec]
-timestamp: 2026-11-29T23:30:00Z
+timestamp: 2026-11-30T12:00:00Z
 topic: sdd
 slug: openbot-escritorio-mac
 status: borrador
@@ -35,7 +35,8 @@ Anclar la web al Dock desde Safari («Añadir al Dock», macOS 14 o posterior) o
 - Ezequiel, en su Mac, entra con su usuario y ve el mismo trabajo.
 - El motor es el del servidor (Hermes con la suscripción de OpenAI). La ventana no arranca nada en el Mac.
 - El Dock y el menú dicen OpenBot y enseñan el logo de OpenBot.
-- Se instala arrastrando un `.dmg` a Aplicaciones, sin firma de Apple en este ciclo, y lo construye y publica un workflow de GitHub Actions lanzado a mano.
+- Se instala arrastrando un `.dmg` a Aplicaciones, sin firma de Apple en este ciclo, y lo construye y publica un workflow de GitHub Actions lanzado al empujar un tag (o a mano).
+- Al abrirla entra directo al OpenBot de Railway (`https://hermesbot-next-production.up.railway.app`, ver D3), sin preguntar la dirección, con una pantalla de carga mientras tarda.
 
 ## Fuera de alcance de la fase 1 (para la fase de mejora)
 
@@ -66,7 +67,7 @@ Dani y Ezequiel, cada uno en su Mac, con usuario propio ya creado en el servidor
 ## Qué podrá hacer el usuario
 
 1. Bajar `OpenBot-<versión>-universal.dmg` de GitHub Releases del repo `blesalesteam-sudo/HermesBot`, arrastrar OpenBot a Aplicaciones y abrirla (con el paso extra de macOS, descrito en la ficha de la release).
-2. La primera vez, escribir la dirección de su OpenBot de Railway en una pantalla de inicio, en español. La app comprueba que es un OpenBot y la guarda.
+2. Abrir la app y que abra directamente el OpenBot de Railway, sin escribir ninguna dirección. Mientras carga ve una pantalla con el logo; si no hay conexión, un aviso con «Reintentar» y «Cambiar servidor…».
 3. Entrar con su usuario y su contraseña en la pantalla del servidor, y usar el chat, los bots y los adjuntos como en la web.
 4. Cerrar y volver a abrir la app sin tener que entrar otra vez mientras la sesión del servidor siga viva.
 5. Cambiar la dirección más tarde desde el menú (`OpenBot > Cambiar servidor…`).
@@ -78,10 +79,11 @@ Dani y Ezequiel, cada uno en su Mac, con usuario propio ya creado en el servidor
 La referencia es la web de OpenBot que ya usan, no un dibujo nuevo.
 
 - El Dock y la barra de menús dicen **OpenBot** y enseñan el logo de OpenBot (el de `hermesbot-next/overlay/scripts/logo/gen-openbot-logo.mjs`, variante `mac`; el mismo trazo que `OpenBotMark.tsx` y `/openbot-logo.svg`).
-- La ventana no añade nada a la web: ni barra lateral de lugares (no aparece «Este Mac» ni otros servidores), ni atajo global de dictado, ni «abrir al iniciar sesión» en el menú. Lo único propio de la ventana es `OpenBot > Cambiar servidor…` y la pantalla donde se escribe la dirección.
+- La ventana no añade nada a la web: ni barra lateral de lugares (no aparece «Este Mac» ni otros servidores), ni atajo global de dictado, ni «abrir al iniciar sesión» en el menú. Lo único propio de la ventana es `OpenBot > Cambiar servidor…` (con la pantalla donde se escribe otra dirección), la pantalla de carga y el aviso de error.
+- Al abrir, y hasta que el servidor contesta, se ve una pantalla local con el logo de OpenBot, el nombre «OpenBot», un indicador de carga y «Cargando OpenBot…», con el mismo fondo que la ventana de la web (claro `#fcfcfc`, oscuro `#121212`) para que no haya un parpadeo en blanco.
 - Tras entrar, la lista de bots y el chat son los del servidor, los mismos que en la web.
 - Lo que escribe uno lo ve el otro sin recargar, igual que en la web.
-- Si el servidor no contesta, se lee un aviso en español con «Reintentar» y «Cambiar servidor…», y no aparece un chat vacío hecho en el Mac.
+- Si el servidor no contesta (sin conexión, `did-fail-load`, un error 5xx o más de 25 s sin respuesta), se lee «No se puede conectar con OpenBot…» con «Reintentar» y «Cambiar servidor…», y no aparece un chat vacío hecho en el Mac.
 - No existe `~/.openmausbot` ni se abre ningún puerto en el Mac por usar la app.
 
 ## Qué debe respetar
@@ -114,17 +116,19 @@ Se aplican **cuatro parches** en `openbot-mac/patches/`, con `patch -p1 --batch 
 |---|---|
 | `01-identidad` | `package.json` (nombre, descripción, versión por defecto) y `electron-builder.yml`: `appId: com.openbot.mac`, `productName: OpenBot`, `artifactName: OpenBot-${version}-${arch}.${ext}`. Quita `protocols: openmausbot` (no ha de robar el esquema de la app de ellos) y los textos de permisos que no usamos; deja solo el del micrófono, en español. |
 | `02-sin-actualizador` | Quita `publish:` (apunta a `milind-soni/OpenMausBot`) y por tanto `app-update.yml`; hace inocuos `startUpdater(...)` y el registro de sus IPC en `main.mjs`; retira `afterPack` y las `extraResources` de piezas que no empaquetamos. |
-| `03-abrir-openbot` | En el arranque empaquetado no inicia servidor local, ni CUA, ni la nube, ni el escritorio gestionado; carga la dirección guardada (como entorno remoto activo de la base) o, si no hay, la pantalla de inicio de `overlay/`. Añade `OpenBot > Cambiar servidor…`. |
+| `03-abrir-openbot` | En el arranque empaquetado no inicia servidor local, ni CUA, ni la nube, ni el escritorio gestionado; abre la dirección guardada o, si no hay, la de por defecto (como entorno remoto activo de la base), pasando por la pantalla de carga de `overlay/`; el fallo de carga lo atiende ese aviso y no el de la base. Añade `OpenBot > Cambiar servidor…`. |
 | `04-mac-dmg` | `mac.target` solo `dmg`, `arch: universal`, sin `notarize` ni `hardenedRuntime`, con firma ad hoc (ver D4). |
 
 Regla de tamaño, para que siga siendo «parches pequeños»: entre los cuatro, **como mucho 150 líneas cambiadas en `electron/main.mjs`**. Si el parche `03` no cabe en eso (la base está pensada para arrancar su servidor y puede estar entrelazada), se detiene la construcción, se anota en `decisions.md` y se vuelve a Dani con dos salidas: la entrada propia mínima (un `electron/openbot-main.mjs` nuevo que reutiliza `server-probe`, `server-address`, `desktop-notifications` y `window-state`, y `package.json#main` que apunta a él) o la alternativa más barata (Dock desde Safari). No se decide sola.
 
-### D3. La dirección: primera vez, guardada, cambiable
+### D3. La dirección: por defecto, guardada, cambiable
 
-- Sin dirección guardada, la ventana muestra una pantalla de inicio (overlay) con un campo y el ejemplo `https://tu-openbot.up.railway.app`. No hay dirección por defecto escrita en el código ni en el repositorio.
-- Validar reutiliza `probeServer` y `parseServerInput` de la base (`server-probe.mjs`, `server-address.mjs`): sirven tal cual, porque `GET /.well-known/openmausbot/environment` es el descriptor que nuestro servidor conserva (`99z-entrar-y-perfiles.patch`). Dos cosas se **añaden** por encima, no se reescriben: los mensajes de problema (`CONNECT_PROBLEM_KEYS`) llegan en español, y se rechaza todo lo que no sea https, salvo `localhost` y red privada que la base ya admite para pruebas.
-- Una dirección buena se guarda en la carpeta de datos de la app (`~/Library/Application Support/OpenBot/`) y se abre. Una mala deja el campo y dice qué pasa («no llega», «no es un OpenBot», «certificado»). No se guarda nada.
-- Al arrancar, la dirección guardada se mira con `serverAnswers` (base). Si no contesta: aviso en español, «Reintentar» y «Cambiar servidor…». No se borra sola.
+- **Por defecto:** `https://hermesbot-next-production.up.railway.app`, en una sola constante, `URL_POR_DEFECTO` de `openbot-mac/overlay/electron/openbot-config.mjs`. Es lo único que hay que cambiar si Railway cambia de dominio. Origen: es el dominio público del servicio `hermesbot-next` del proyecto `hermesbot` de Railway (según los avisos de Railway en el correo de Dani). Comprobado el 2026-11-30 (dato de Dani): `GET /.well-known/openmausbot/environment` responde 200 con `label` «OpenBot» y `version` `0.1.181`. Esta spec revisa lo que decía antes («no hay dirección por defecto escrita en el código»): Dani pidió el 2026-11-30 que la app abra directamente el OpenBot de Railway.
+- **Guardada gana:** si hay una dirección guardada (`openbot-servidor.json` en `~/Library/Application Support/OpenBot/`), se abre esa; si no, la de por defecto. La de por defecto no se guarda sola. Una guardada rota (no es un origen http o https) se ignora.
+- **Sin preguntar:** al arrancar nunca sale la pantalla donde se escribe la dirección. Solo sale al elegir `OpenBot > Cambiar servidor…` o desde el aviso de error («Cambiar servidor…»).
+- **Cambiar servidor…:** un campo con la dirección actual y el ejemplo `https://tu-openbot.up.railway.app`. Validar reutiliza `probeServer` y `parseServerInput` de la base (`server-probe.mjs`, `server-address.mjs`): sirven tal cual, porque `GET /.well-known/openmausbot/environment` es el descriptor que nuestro servidor conserva (`99z-entrar-y-perfiles.patch`). Una dirección buena se guarda y se abre; una mala deja el campo y dice qué pasa («no llega», «no es un OpenBot», «certificado»), sin guardar nada.
+- **Pantalla de carga (`openbot-cargando.html`):** primero se carga esta página local en la ventana principal y, cuando está puesta, se pide la web; la ventana sigue enseñando la de carga hasta que el servidor contesta. Se eligió esto, y no `show: false` + `ready-to-show`, porque no deja la ventana sin pintar mientras se espera la red, y porque la ventana de la base ya lleva el `backgroundColor` de la web. Lleva el logo (`resources/app-icon.png`, el icono ya generado desde `gen-openbot-logo.mjs`), el nombre y un indicador, sin pedir nada a internet.
+- **Error:** si el servidor no contesta, la misma página cambia a «No se puede conectar con OpenBot…» con dos botones. «Reintentar» vuelve a la pantalla de carga y pide la misma dirección; «Cambiar servidor…» abre la pantalla de la dirección. Los botones piden su acción navegando a `openbot-accion://…`, que `main` intercepta (no sale nada de la ventana). Se da por fallo: `did-fail-load` de la dirección que se abre, una respuesta 5xx, o 25 s sin respuesta. La dirección guardada no se borra.
 
 ### D4. Formato del `.dmg`: **universal**
 
@@ -135,12 +139,12 @@ Regla de tamaño, para que siga siendo «parches pequeños»: entre los cuatro, 
 
 ### D5. Release por GitHub Actions: `.github/workflows/release-mac.yml`
 
-- Solo `workflow_dispatch`, con entrada `version` obligatoria, forma `X.Y.Z` (se rechaza cualquier otra). **Ningún** disparador de `push`, `pull_request` ni `schedule`.
+- Dos disparadores y ningún otro: `push` de tags `openbot-mac-v*` y `workflow_dispatch` (entrada `version` obligatoria). **Ningún** `push` de ramas, `pull_request` ni `schedule`. Con tag, la versión sale del nombre (`openbot-mac-vX.Y.Z` → `X.Y.Z`); a mano, de la entrada. En los dos casos tiene que ser `X.Y.Z` (se rechaza cualquier otra) y llega al script por variable de entorno, no pegada en él.
 - Un trabajo previo en `ubuntu-24.04` ejecuta las pruebas de `openbot-mac/`; el de construcción corre en `macos-15` (la base usa ese runner para su Mac) y `needs` del primero.
-- Construye con `electron-builder` y el número de la entrada (`-c.extraMetadata.version`), saca `OpenBot-<versión>-universal.dmg` y su `.sha256`, y crea el release `openbot-mac-v<versión>` en el repositorio `blesalesteam-sudo/HermesBot` con `gh release create` (permiso `contents: write`, sin otros). Falla si el tag ya existe.
-- La ficha del release está en español: cómo instalar y cómo abrir un programa sin firma en macOS 15 o posterior (Ajustes del Sistema > Privacidad y seguridad > «Abrir igualmente»; el clic derecho > Abrir ya no basta en macOS 15, según la documentación de Apple, sin comprobar aquí) y la línea de Terminal `xattr -dr com.apple.quarantine /Applications/OpenBot.app` como último recurso.
+- Construye con `electron-builder` y el número de la entrada (`-c.extraMetadata.version`), saca `OpenBot-<versión>-universal.dmg` y su `.sha256`, sube el `.dmg` (y su `.sha256`) como artifact del run (`actions/upload-artifact`, antes de publicar, para que quede aunque el release falle) y crea el release `openbot-mac-v<versión>` en el repositorio `blesalesteam-sudo/HermesBot` con `gh release create` (permiso `contents: write` en el trabajo que publica y `contents: read` por defecto, sin otros). Falla si ya existe el release. Falla también si ya existe el tag, salvo cuando el disparo es el propio push del tag (lo acaba de crear quien lo empuja); en ese caso el release se apoya en ese tag.
+- La ficha del release está en español: cómo instalar y cómo abrir un programa sin firma en macOS 15 o posterior (clic derecho > Abrir, o Ajustes del Sistema > Privacidad y seguridad > «Abrir igualmente»; en macOS 15 o posterior el clic derecho puede no bastar, según la documentación de Apple, sin comprobar aquí) y la línea de Terminal `xattr -dr com.apple.quarantine /Applications/OpenBot.app` como último recurso.
 - Un bloque **comentado** deja los pasos de firma y notarización (`CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` como secretos de GitHub y `notarize: true`). Sin valores.
-- Detalle que hay que respetar al hacerlo: GitHub solo deja lanzar a mano un workflow que ya está en la rama por defecto. **La primera release solo puede salir después de fusionar la pull request** que añade el workflow. Hasta entonces se prueba con la construcción local y las pruebas de Linux.
+- Por qué el tag: GitHub solo deja lanzar a mano (`workflow_dispatch`) un workflow que ya está en la rama por defecto, y esa rama no se toca. Un evento `push` de tag usa el workflow del commit etiquetado, así que el `.dmg` compartible sale de la rama `openbot/fase1-mac` empujando `openbot-mac-vX.Y.Z`, sin fusionar. Las dos formas dejan el `.dmg` en el Release y como artifact.
 
 ### D6. Avisos
 
@@ -156,7 +160,7 @@ Por orden de dónde se puede comprobar:
 
 1. `node --test "openbot-mac/test/*.test.mjs"` pasa (detalle en «Tests»). Ojo: en Node 24 `node --test <carpeta>` no recorre la carpeta, la toma como un archivo y falla; hay que pasar el patrón de archivos entre comillas, como hace el workflow y `npm test` en `openbot-mac/`.
 2. Los cuatro parches se aplican **limpios** sobre el commit fijado (`--fuzz=0`, sin `.rej` ni `.orig`), y el árbol parcheado cumple las aserciones de la tabla de criterios.
-3. Una prueba de humo con Electron bajo `xvfb` contra un servidor falso con el descriptor de OpenBot: pantalla de inicio, dirección guardada, cookie persistente tras reiniciar, enlace externo desviado.
+3. Una prueba de humo con Electron bajo `xvfb` contra un servidor falso con el descriptor de OpenBot: pantalla de carga antes de la web, dirección guardada, cookie persistente tras reiniciar, enlace externo desviado, y error con «Reintentar» si el servidor está caído.
 4. Se guarda la salida de todo en `02-DOCS/wiki/sdd/verifications/` al cerrar (ver «Verificación»).
 
 **En un Mac, a mano, una vez (Dani, con el primer `.dmg` real):** pasos 5 a 9 de «Criterios de aceptación».
@@ -177,18 +181,19 @@ Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfi
 | `fetch.test.mjs` | El script lee `OMB_COMMIT` de `hermesbot-next/Dockerfile`, descarga ese commit y falla si el `HEAD` descargado no coincide. |
 | `patches.test.mjs` | Aplica `patches/*.patch` en orden sobre una copia limpia del commit fijado con `patch -p1 --batch --fuzz=0`: salida 0, sin `.rej`/`.orig`, sin parche que solo aplique con desfase. Aplicarlos dos veces falla (no son idempotentes a propósito). |
 | `patched-tree.test.mjs` | Sobre el árbol parcheado: `appId === "com.openbot.mac"`, `productName === "OpenBot"`, no hay `publish`, no aparece `milind-soni` ni `openmausbot://` en `electron-builder.yml` ni `package.json`, `mac.target` es solo `dmg` universal, no hay `extraResources` de CUA/navegador/DuckDB/cloudflared, y `startUpdater(` no se ejecuta. También: como mucho 150 líneas cambiadas en `main.mjs`. |
+| `carga.test.mjs` | La URL por defecto (constante única), la guardada gana a la de por defecto, una guardada rota se ignora, la pantalla de carga existe con logo, nombre, indicador y fondo de la web, el error ofrece «Reintentar» y «Cambiar servidor…», y el arranque no abre la pantalla de la dirección. |
 | `start-url.test.mjs` | La validación de dirección con un `fetch` falso: https válido y con descriptor → guardada; `http://` público → rechazada; respuesta sin `environmentId` → «no es un OpenBot»; caída → «no llega»; todos los mensajes en español. Reutiliza `probeServer` de la base, sin copiarlo. |
 | `icon.test.mjs` | El icono generado desde `gen-openbot-logo.mjs` es PNG de 1024×1024 y no es el de la base (`build/icon.icns` de OpenMausBot). |
-| `workflow.test.mjs` | `release-mac.yml`: solo `workflow_dispatch` con `version`; `contents: write` y nada más; runner `macos-15`; patrón `X.Y.Z`; el bloque de firma está comentado y sin valores; la ficha dice los pasos de macOS en español. Pasa `actionlint` si está instalado en el CI. |
+| `workflow.test.mjs` | `release-mac.yml`: solo `push` de tags `openbot-mac-v*` y `workflow_dispatch` con `version`; la versión sale del tag o de la entrada (se ejecuta el trozo de shell con tags buenos y malos); el tag ya existente no hace fallar el disparo por tag; sube el artifact y crea el release; `contents: write` y nada más; runner `macos-15`; patrón `X.Y.Z`; el bloque de firma está comentado y sin valores; la ficha dice los pasos de macOS en español. Pasa `actionlint` si está instalado en el CI. |
 | `base-tests.test.mjs` | En el árbol parcheado, pasan los tests de la propia base de lo que reutilizamos: `server-probe`, `server-address`, `saved-server`, `desktop-notifications` y `main-navigation` (`node --test` sobre sus `*.node-test.mjs`). |
 | `alcance.test.mjs` | El parche `03` no deja entrar funciones que la web no tiene: sin barra lateral de lugares, sin atajo global de dictado, sin «abrir al iniciar sesión» y un solo elemento nuevo de menú, `Cambiar servidor…`. |
-| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la pantalla de inicio; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. El hook de prueba (`fixtures/hook-humo.cjs`, cargado con `-r`) sustituye `shell.openExternal` y cuenta ventanas; habla por stdout, sin abrir puerto de depuración. Con la dirección guardada caída vuelve a la pantalla de inicio sin borrar la dirección. Se puede saltar (ver arriba). |
+| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la de por defecto (un servidor falso lento, fijado con `OPENBOT_URL_POR_DEFECTO`, solo para pruebas) y se ve la pantalla de carga, con píxeles que no son el fondo, antes de la web; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. El hook de prueba (`fixtures/hook-humo.cjs`, cargado con `-r`) sustituye `shell.openExternal` y cuenta ventanas; habla por stdout, sin abrir puerto de depuración. Con la dirección guardada caída sale «No se puede conectar con OpenBot» con «Reintentar» (que vuelve a la carga) y «Cambiar servidor…» (que abre su pantalla), sin borrar la dirección, y la guardada manda sobre la de por defecto. Se puede saltar (ver arriba). |
 
 ## Comportamiento
 
-- Camino normal: icono → (primera vez: dirección) → entrada con usuario y contraseña → el mismo chat que la web.
+- Camino normal: icono → pantalla de carga → entrada con usuario y contraseña → el mismo chat que la web.
 - Bordes: dos personas a la vez; volver a abrir y seguir dentro mientras la sesión viva; cambiar la dirección con una sesión abierta (la sesión de la dirección vieja no se manda a la nueva); cerrar la ventana no cierra la app (se comporta como una app de Mac); una sola instancia a la vez.
-- Errores: servidor caído o dirección mala → aviso en español; contraseña mala → la rechaza el servidor y la ventana no la guarda ni la muestra; descriptor ajeno → «no es un OpenBot».
+- Errores: servidor caído o sin conexión → «No se puede conectar con OpenBot…» con «Reintentar» y «Cambiar servidor…»; dirección mala al cambiarla → aviso en español; contraseña mala → la rechaza el servidor y la ventana no la guarda ni la muestra; descriptor ajeno → «no es un OpenBot».
 - La sesión es la del servidor (cookie con caducidad que fija el servidor, `Max-Age` en `serializeSessionCookie`). La ventana usa la sesión por defecto de Electron, que guarda cookies en disco. No guarda contraseñas.
 
 ## Criterios de aceptación
@@ -200,27 +205,30 @@ Cada uno es sí o no. `[Linux]` se comprueba en la máquina de desarrollo o el C
 3. **[Linux]** Given el árbol parcheado, When se lee `electron-builder.yml`, Then `appId` es `com.openbot.mac`, `productName` es `OpenBot`, no existen `publish` ni `protocols`, y el texto `milind-soni` no aparece.
 4. **[Linux]** Given el árbol parcheado, When se arranca, Then no se llama a `startUpdater` ni a ninguna descarga de actualización, y la configuración no genera `app-update.yml`.
 5. **[Mac]** Given el `.dmg` instalado en Aplicaciones, When se abre, Then el Dock y la barra de menús dicen OpenBot con el logo de OpenBot, y no hay nada de «OpenMausBot» en el nombre de la app ni en `Acerca de`.
-6. **[Mac]** Given una primera apertura sin dirección guardada, When se escribe la dirección del Railway de OpenBot, Then la ventana la valida, la guarda y abre la pantalla de entrada del servidor; y al cerrar la app y abrirla otra vez abre esa dirección sin preguntar.
+6. **[Mac]** Given una primera apertura sin dirección guardada, When se abre la app, Then abre directamente `https://hermesbot-next-production.up.railway.app` (pantalla de entrada del servidor) sin preguntar ninguna dirección, y lo mismo al cerrar y volver a abrir.
 7. **[Mac]** Given Dani con su usuario, When entra, cierra la app con ⌘Q y la abre otra vez dentro de la duración de la sesión del servidor, Then sigue dentro sin volver a escribir la contraseña. Lo mismo con Ezequiel en su Mac, con su usuario.
 8. **[Mac]** Given Dani y Ezequiel con su usuario cada uno, When uno escribe, Then el otro ve esa frase en su ventana o en la web sin recargar.
 9. **[Mac]** Given un enlace `https` a otra web dentro de un mensaje, When se hace clic, Then se abre en el navegador del sistema y la ventana de OpenBot no se mueve.
-10. **[Mac]** Given una dirección guardada que no contesta (Wi‑Fi apagado o dirección imposible), When se abre la app, Then se lee un aviso en español con «Reintentar» y «Cambiar servidor…», y no se guarda ningún chat nuevo solo en ese Mac.
+10. **[Mac]** Given la dirección que se abre sin contestar (Wi‑Fi apagado o dirección imposible), When se abre la app, Then se lee «No se puede conectar con OpenBot…» en español con «Reintentar» y «Cambiar servidor…», y no se guarda ningún chat nuevo solo en ese Mac.
 11. **[Mac]** Given la app abierta con la ventana en segundo plano y un bot que termina, When llega el aviso, Then sale en el Centro de notificaciones con el nombre del bot y, al pulsarlo, abre esa conversación. Given la app cerrada del todo, Then **no** se exige aviso (ver D6).
-12. **[Mac]** Given el menú, When se elige `OpenBot > Cambiar servidor…`, Then se puede escribir otra dirección y pasa por la misma validación.
+12. **[Mac]** Given el menú, When se elige `OpenBot > Cambiar servidor…`, Then se puede escribir otra dirección, pasa por la validación y, una vez guardada, manda sobre la de por defecto al reabrir.
 13. **[Mac]** Given la primera apertura del `.dmg` sin firma de Apple, When macOS avisa de desarrollador no identificado, Then la ficha del release permite abrirla con pasos del propio sistema, sin cuenta de pago de Apple.
-14. **[Linux]** Given el repositorio, When se ve `.github/workflows/release-mac.yml`, Then solo tiene `workflow_dispatch` con una entrada `version` de forma `X.Y.Z`, publica en GitHub Releases del repo `blesalesteam-sudo/HermesBot`, y el bloque de firma y notarización está comentado sin valores.
-15. **[Mac, tras fusionar]** Given la pull request fusionada, When Dani lanza el workflow con una versión, Then aparece el release `openbot-mac-v<versión>` con un solo `.dmg` universal y su `.sha256`; si el universal no se pudo construir, con un `.dmg` por arquitectura y dicho en la ficha.
+14. **[Linux]** Given el repositorio, When se ve `.github/workflows/release-mac.yml`, Then solo tiene los disparadores `push` de tags `openbot-mac-v*` y `workflow_dispatch` con una entrada `version`, la versión (del tag o de la entrada) es `X.Y.Z`, un tag ya existente no hace fallar el disparo por tag, sube el `.dmg` como artifact del run, publica en GitHub Releases del repo `blesalesteam-sudo/HermesBot`, y el bloque de firma y notarización está comentado sin valores.
+15. **[Mac, al empujar el tag]** Given la rama `openbot/fase1-mac` en GitHub, When Dani empuja el tag `openbot-mac-v<versión>`, o lanza el workflow con una versión una vez fusionado, Then aparece el release `openbot-mac-v<versión>` con un solo `.dmg` universal y su `.sha256` (y el mismo `.dmg` como artifact del run); si el universal no se pudo construir, con un `.dmg` por arquitectura y dicho en la ficha.
 16. **[Linux]** Given `node --test "openbot-mac/test/*.test.mjs"`, When se ejecuta, Then todo pasa, y la salida se guarda como evidencia.
 17. **[Linux]** Given la web de OpenBot, When se usa como hasta ahora, Then entrar y hablar con el bot principal sigue igual, y `git diff` de la rama no toca `hermesbot-next/`, `web/` ni Railway.
 18. **[Mac]** Given la app abierta con la sesión iniciada, When se compara con la web de OpenBot de Railway en el navegador, Then la interfaz, los usuarios y los datos son los mismos, y la ventana no muestra barra lateral de lugares, ni pide permisos ni registra atajos de teclado globales por su cuenta, ni ofrece funciones que la web no tiene.
+19. **[Linux]** Given el árbol parcheado y sin dirección guardada, When se arranca la app, Then abre `URL_POR_DEFECTO` sin abrir la pantalla de la dirección; y Given una dirección guardada, Then abre la guardada y no la de por defecto.
+20. **[Linux]** Given un servidor que tarda en contestar, When se arranca la app, Then se ve la pantalla de carga (logo, nombre, indicador, «Cargando OpenBot…», con el fondo de la web) antes de la web; y Given un servidor caído, Then se ve «No se puede conectar con OpenBot…» con «Reintentar» y «Cambiar servidor…», «Reintentar» vuelve a la carga y «Cambiar servidor…» abre la pantalla de la dirección.
+21. **[Mac]** Given el `.dmg` instalado y el servidor de Railway encendido, When se abre la app, Then no hay un parpadeo en blanco: se ve la pantalla de carga y después la web.
 
 ## Verificación
 
-Hecha el 2026-11-29 en Linux (Node 24.22.1, Electron 43.5.0), sobre la rama `openbot/fase1-mac`. Registro completo, con la salida de las pruebas, el plan de vuelta atrás y las capas no ejecutadas: `verifications/openbot-escritorio-mac-2026-11-29.md`.
+Hecha el 2026-11-29 en Linux y repetida el 2026-11-30 tras los cambios de URL por defecto, pantalla de carga y release por tag, en Linux (Node 24.22.1, Electron 43.5.0), sobre la rama `openbot/fase1-mac`. Registro completo, con la salida de las pruebas, el plan de vuelta atrás y las capas no ejecutadas: `verifications/openbot-escritorio-mac-2026-11-29.md` (primera ronda) y `verifications/openbot-escritorio-mac-2026-11-30.md` (URL por defecto, carga y tag).
 
 **El `.dmg` no se puede generar en Linux** (necesita `hdiutil` de macOS) y no se ha generado. Lo que sí se hizo: construir Electron para Linux sin empaquetar (`construir.mjs --solo-dir`, código 0, sin `app-update.yml`) y arrancarlo bajo `xvfb` contra un servidor falso.
 
-Suite: `node --test "openbot-mac/test/*.test.mjs"` → **71 pruebas, 71 pasan** (31 s). Sin `actionlint` instalado, una se salta; con `OPENBOT_SALTAR_HUMO=1`, se salta además la de humo.
+Suite del 2026-11-30: `node --test "openbot-mac/test/*.test.mjs"` → **90 pruebas, 89 pasan, 1 saltada** (`actionlint`, que no está instalado) en 34 s. En la primera ronda (2026-11-29) eran 71 de 71. Sin `actionlint` instalado, una se salta; con `OPENBOT_SALTAR_HUMO=1`, se salta además la de humo.
 
 | # | Criterio | Estado | Evidencia |
 |---|---|---|---|
@@ -228,10 +236,12 @@ Suite: `node --test "openbot-mac/test/*.test.mjs"` → **71 pruebas, 71 pasan** 
 | 2 | [Linux] cuatro parches limpios | Verificado | `patches.test.mjs` (`--fuzz=0`, sin `.rej`/`.orig`/desfase; doble aplicación falla) |
 | 3 | [Linux] identidad, sin `publish`/`protocols`/`milind-soni` | Verificado | `patched-tree.test.mjs` |
 | 4 | [Linux] sin `startUpdater` ni `app-update.yml` | Verificado, con un límite | `patched-tree.test.mjs` y construcción `--dir`; no se espió el tráfico de red |
-| 14 | [Linux] workflow solo manual, `X.Y.Z`, firma comentada | Verificado | `workflow.test.mjs` y `actionlint` 1.7.7 |
-| 16 | [Linux] la suite pasa y se guarda la salida | Verificado | 71/71; salida en el registro |
+| 14 | [Linux] workflow por tag o a mano, `X.Y.Z` del tag o de la entrada, artifact, firma comentada | Verificado la forma (sin `actionlint` en esta ronda); no se ha ejecutado en GitHub | `workflow.test.mjs`, que ejecuta el trozo de shell de la versión |
+| 16 | [Linux] la suite pasa y se guarda la salida | Verificado | 89 pasan, 1 saltada; registro del 2026-11-30 |
+| 19 | [Linux] abre la de por defecto; la guardada manda | Verificado | `carga.test.mjs` y `smoke.test.mjs` |
+| 20 | [Linux] pantalla de carga antes de la web; error con «Reintentar» y «Cambiar servidor…» | Verificado bajo `xvfb` | `smoke.test.mjs` |
 | 17 | [Linux] la rama no toca `hermesbot-next/`, `web/` ni Railway | Verificado solo el diff (vacío) | no se ha usado la web de Railway |
-| 5–13, 15, 18 | [Mac] | **No verificados** | necesitan el `.dmg` en un Mac |
+| 5–13, 15, 18, 21 | [Mac] | **No verificados** | necesitan el `.dmg` en un Mac |
 
 ## Lo que NO se puede verificar en Linux
 
@@ -241,7 +251,7 @@ Esto es todo lo que queda sin comprobar hasta tener un Mac (o el runner `macos-1
 - Que el Dock y la barra de menús muestren OpenBot y el icono (`.icns`) con buena forma.
 - Que la app abra en Apple silicon con la firma ad hoc y sin notarizar, y el camino exacto de «Abrir igualmente» en la versión de macOS de Dani y de Ezequiel.
 - Que el aviso aparezca en el Centro de notificaciones y que el permiso de notificaciones y el de micrófono (TCC) se pidan como se espera.
-- Que, cuando el servidor real de Railway responda `/.well-known/openmausbot/environment`, la validación lo acepte, y que la cookie de sesión dure lo que se supone (no se ha llamado a esa dirección).
+- Que, cuando el servidor real de Railway responda `/.well-known/openmausbot/environment`, la validación lo acepte, y que la cookie de sesión dure lo que se supone (el 2026-11-30 Dani comprobó que responde 200 con `label` «OpenBot» y `version` `0.1.181`; esta máquina no ha llamado a esa dirección).
 - Que el menú y los diálogos nativos de la base salgan en español según el idioma del Mac (la base tiene su catálogo de textos; no se ha mirado cuáles quedan en inglés).
 - Que el workflow corra en GitHub (solo se prueba su forma, no su ejecución).
 - Qué diferencias de la base entre el commit fijado y la última `main` afectan a los parches al subir de versión.
