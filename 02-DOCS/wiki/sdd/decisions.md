@@ -1,5 +1,13 @@
 # Decisiones
 
+## 2026-11-29 — La app del iPhone envuelve la misma pantalla
+
+Opciones: reescribir el chat en el lenguaje del iPhone; abrir la web dentro de una app; envolver la pantalla que ya existe y conectarla al servidor compartido.
+
+Se envuelve la pantalla de `web/`. El proyecto del iPhone vive en `mobile/`. Cada persona entra con su usuario al servidor de Railway, igual que la web. La sesión se guarda en el llavero. Claude Code y los archivos del Mac no se ofrecen. Los avisos de Apple quedan preparados y apagados hasta que exista la cuenta de pago: no hay claves en el repositorio.
+
+El servidor solo cambia lo imprescindible para aceptar a la app: el origen `capacitor://localhost` (y el antiguo `ionic://localhost`), un pase en la respuesta de entrada solo para ese origen, y ese mismo pase en la conexión en vivo. La cookie de la web no cambia. Un origen cualquiera sigue sin poder entrar.
+
 ## 2026-11-28 — Carril ASDD para la ventana del Mac
 
 Opciones: contestar sin escribir; un documento corto (FTD); la cadena larga (ASDD).
