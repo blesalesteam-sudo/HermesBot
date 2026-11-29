@@ -1,8 +1,12 @@
 import { useMemo, useState } from 'react'
 
 import type { Bot, ClientCommand } from '../../shared/protocol'
+import { needsAuthFetch } from '../../shared/native'
 import { clock, extractLinks, fileSize, shortWhen } from '../lib/format'
 import type { ClientState } from '../lib/store'
+import { ServerImage } from '../platform/files'
+import { isNativeApp } from '../platform/native'
+import { nativeBase } from '../platform/session'
 import { Avatar } from './Avatar'
 import { IconClock, IconFile, IconLink, IconMonitor, IconPause, IconPlay, IconPlus, IconTrash, IconX } from './icons'
 
@@ -127,7 +131,7 @@ export function RightPanel({ state, bot, send, onClose, onPrefill }: Props) {
           {files.length ? (
             <div className="lib-grid">
               {files.map(f => f.kind === 'image' && (f.url || f.preview) ? (
-                <a key={f.id} className="lib-image" href={f.url ?? f.preview} target="_blank" rel="noreferrer" title={f.name}><img src={f.url ?? f.preview} alt={f.name} loading="lazy" /></a>
+                <a key={f.id} className="lib-image" href={f.url ?? f.preview} target="_blank" rel="noreferrer" title={f.name}>{isNativeApp() && f.url && needsAuthFetch(f.url, nativeBase()) ? <ServerImage url={f.preview || f.url} alt={f.name} /> : <img src={f.url ?? f.preview} alt={f.name} loading="lazy" />}</a>
               ) : f.url ? (
                 <a key={f.id} className="lib-file" href={f.url} target="_blank" rel="noreferrer" download={f.name} title={`Descargar ${f.name}`}>
                   <IconFile width={20} height={20} />

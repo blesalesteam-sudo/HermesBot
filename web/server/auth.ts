@@ -134,21 +134,21 @@ export function checkLogin(username: string, password: string): StoredUser | nul
   return found
 }
 
-export function sessionCookie(user: StoredUser): string {
+/** El mismo pase que va dentro de la cookie. La app del iPhone lo usa en una cabecera, porque la cookie no viaja. */
+export function sessionToken(user: StoredUser): string {
   const body = `${user.id}.${Math.floor(Date.now() / 1000) + MAX_AGE_S}.${user.ver}`
-  const secure = config.production ? '; Secure' : ''
 
-  return `${COOKIE}=${body}.${sign(body)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_S}${secure}`
+  return `${body}.${sign(body)}`
 }
 
-export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+export function sessionCookie(user: StoredUser, token = sessionToken(user)): string {
+  const secure = config.production ? '; Secure' : ''
 
-export function accountFromRequest(req: IncomingMessage): StoredUser | null {
-  const raw = (req.headers.cookie || '').split(';').map(c => c.trim()).find(c => c.startsWith(`${COOKIE}=`))
+  return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${MAX_AGE_S}${secure}`
+}
 
-  if (!raw) { return null }
-
-  const [id, exp, ver, mac] = raw.slice(COOKIE.length + 1).split('.')
+export function accountFromToken(token: string): StoredUser | null {
+  const [id, exp, ver, mac] = token.split('.')
 
   if (!id || !exp || !ver || !mac) { return null }
 
@@ -160,6 +160,20 @@ export function accountFromRequest(req: IncomingMessage): StoredUser | null {
   const user = findUser(id)
 
   return user && String(user.ver) === ver ? user : null
+}
+
+export const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+
+export function accountFromRequest(req: IncomingMessage): StoredUser | null {
+  const raw = (req.headers.cookie || '').split(';').map(c => c.trim()).find(c => c.startsWith(`${COOKIE}=`))
+  const fromCookie = raw ? accountFromToken(raw.slice(COOKIE.length + 1)) : null
+
+  if (fromCookie) { return fromCookie }
+
+  const header = req.headers.authorization
+  const bearer = typeof header === 'string' ? /^Bearer\s+(\S+)$/i.exec(header) : null
+
+  return bearer?.[1] ? accountFromToken(bearer[1]) : null
 }
 
 // Freno sencillo contra intentos de adivinar la contraseña: 8 intentos por minuto y por IP.

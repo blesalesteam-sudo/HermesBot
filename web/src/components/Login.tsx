@@ -2,6 +2,8 @@ import { useState } from 'react'
 
 import type { User } from '../../shared/protocol'
 import { api } from '../lib/connection'
+import { isNativeApp } from '../platform/native'
+import { authHeaders, saveNativeToken } from '../platform/session'
 import { Avatar } from './Avatar'
 
 interface Props {
@@ -10,9 +12,11 @@ interface Props {
   onLoggedIn?: () => void
   /** Estreno: todavía no hay ninguna cuenta y se crea la del administrador. */
   setup?: boolean
+  /** En el iPhone, para escribir otra dirección de servidor. */
+  onChangeServer?: () => void
 }
 
-export function Login({ demoUsers, onDemoPick, onLoggedIn, setup }: Props) {
+export function Login({ demoUsers, onDemoPick, onLoggedIn, setup, onChangeServer }: Props) {
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -27,7 +31,7 @@ export function Login({ demoUsers, onDemoPick, onLoggedIn, setup }: Props) {
     try {
       const res = await fetch(api(setup ? '/api/setup' : '/api/login'), {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ username, password, name, code })
       })
 
@@ -37,6 +41,18 @@ export function Login({ demoUsers, onDemoPick, onLoggedIn, setup }: Props) {
         setError(res.status === 429 ? 'Demasiados intentos. Espera un minuto.' : detail || 'Usuario o contraseña incorrectos.')
 
         return
+      }
+
+      if (isNativeApp()) {
+        const data = await res.json().catch(() => ({})) as { token?: string }
+
+        if (!data.token) {
+          setError('El servidor no abrió la sesión de la app.')
+
+          return
+        }
+
+        await saveNativeToken(data.token)
       }
 
       onLoggedIn?.()
@@ -77,6 +93,7 @@ export function Login({ demoUsers, onDemoPick, onLoggedIn, setup }: Props) {
             {setup && <p className="login-hint">El código de estreno es el que pusiste en Railway como SETUP_CODE. Si no pusiste ninguno, aparece en los registros del servicio web. Así nadie más puede adelantarse a crear esta cuenta.</p>}
             {error && <p className="login-error" role="alert">{error}</p>}
             <button className="btn btn-primary wide" disabled={busy || !username || !password || (setup && (!name.trim() || !code.trim()))}>{busy ? 'Entrando…' : setup ? 'Crear cuenta y entrar' : 'Entrar'}</button>
+            {onChangeServer && <button type="button" className="link-btn" onClick={onChangeServer}>Usar otro servidor</button>}
           </form>
         )}
       </div>

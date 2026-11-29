@@ -25,6 +25,7 @@ function keys() {
 }
 
 export const pushPublicKey = () => keys().publicKey
+export const hasWebPushDevices = () => !!saved.push?.devices.length
 
 export function addPushDevice(userId: string, sub: any, origin: string): boolean {
   const endpoint = String(sub?.endpoint ?? '')

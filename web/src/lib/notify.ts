@@ -1,6 +1,9 @@
 // Avisos del navegador y botón de "instalar la app". Todo se guarda por dispositivo.
 import type { ServerEvent } from '../../shared/protocol'
+import { isNativeApp } from '../platform/native'
 import type { ClientState } from './store'
+import { api } from './connection'
+import { authHeaders } from '../platform/session'
 
 const KEY = 'hb-notify'
 const shown = new Set<string>()
@@ -9,7 +12,7 @@ const read = () => {
   try { return localStorage.getItem(KEY) === '1' } catch { return false }
 }
 
-export const notifySupported = () => typeof Notification !== 'undefined'
+export const notifySupported = () => isNativeApp() || typeof Notification !== 'undefined'
 export const notifyBlocked = () => notifySupported() && Notification.permission === 'denied'
 export const notifyOn = () => notifySupported() && Notification.permission === 'granted' && read()
 
@@ -29,18 +32,18 @@ async function setPush(on: boolean): Promise<boolean> {
   let ok = false
 
   try {
-    if (__DEMO__ || !('serviceWorker' in navigator) || !('PushManager' in window)) { return false }
+    if (__DEMO__ || isNativeApp() || !('serviceWorker' in navigator) || !('PushManager' in window)) { return false }
 
     const reg = await navigator.serviceWorker.ready
     const current = await reg.pushManager.getSubscription()
 
     if (on) {
-      const { key } = await (await fetch('/api/push/key')).json() as { key: string }
+      const { key } = await (await fetch(api('/api/push/key'), { headers: authHeaders() })).json() as { key: string }
       const sub = current ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromBase64Url(key) })
 
-      ok = (await fetch('/api/push/on', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ subscription: sub }) })).ok
+      ok = (await fetch(api('/api/push/on'), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ subscription: sub }) })).ok
     } else if (current) {
-      await fetch('/api/push/off', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: current.endpoint }) })
+      await fetch(api('/api/push/off'), { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ endpoint: current.endpoint }) })
       await current.unsubscribe()
     }
   } catch {
@@ -57,6 +60,20 @@ export const refreshPush = () => (notifyOn() ? setPush(true) : Promise.resolve(f
 
 /** Enciende o apaga los avisos en este dispositivo. Devuelve cómo han quedado. */
 export async function setNotify(on: boolean): Promise<boolean> {
+  if (isNativeApp()) {
+    const { setIosNotify } = await import('../platform/ios-notify')
+    const ok = on && await setIosNotify(true)
+
+    if (!on) await setIosNotify(false)
+
+    try {
+      localStorage.setItem(KEY, ok ? '1' : '0')
+      localStorage.setItem(PUSH_KEY, ok ? '1' : '0')
+    } catch { /* sin almacenamiento */ }
+
+    return ok
+  }
+
   if (on && notifySupported() && Notification.permission !== 'granted') {
     await Notification.requestPermission().catch(() => undefined)
   }

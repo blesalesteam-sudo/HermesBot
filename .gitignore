@@ -3,6 +3,10 @@ dist/
 dist-demo/
 desktop/renderer-dist/
 desktop/release/
+mobile/ios/App/build/
+mobile/ios/DerivedData/
+mobile/ios/App/Pods/
+mobile/ios/**/xcuserdata/
 .env
 .env.*
 !.env.example

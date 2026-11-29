@@ -1,0 +1,20 @@
+{
+  "appId": "com.hermesbot.ios",
+  "appName": "hermesBot",
+  "webDir": "../web/dist",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#121212"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "backgroundColor": "#121212",
+      "showSpinner": false
+    },
+    "Keyboard": {
+      "resize": "body",
+      "resizeOnFullScreen": true
+    }
+  }
+}

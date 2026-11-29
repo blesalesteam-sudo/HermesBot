@@ -1,0 +1,12 @@
+App/build
+App/Pods
+App/output
+DerivedData
+xcuserdata
+
+# Cordova plugins for Capacitor
+capacitor-cordova-ios-plugins
+
+# La pantalla ya construida y la configuración de la app sí viajan en git,
+# para poder abrir el proyecto en Xcode sin volver a construirlo.
+# App/App/config.xml no se usa.

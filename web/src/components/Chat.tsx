@@ -6,6 +6,7 @@ import { dayLabel, fileSize } from '../lib/format'
 import type { ClientState } from '../lib/store'
 import { Avatar } from './Avatar'
 import { IconBack, IconClock, IconDown, IconFile, IconHistory, IconImage, IconMic, IconNewChat, IconPlus, IconSend, IconStop, IconX } from './icons'
+import { isNativeApp } from '../platform/native'
 import { Message } from './Message'
 import { RequestCard } from './RequestCard'
 
@@ -185,7 +186,9 @@ export function Chat({ state, bot, send, onTogglePanel, onBack, onOpenHistory, o
     const Ctor = speechRecognition()
 
     if (!Ctor) {
-      setHint('Tu navegador no permite dictar por voz. Prueba con Chrome, Edge o Safari.')
+      setHint(isNativeApp()
+        ? 'Este iPhone no deja dictar desde la app. Puedes usar el micrófono del teclado.'
+        : 'Tu navegador no permite dictar por voz. Prueba con Chrome, Edge o Safari.')
 
       return
     }
@@ -350,10 +353,15 @@ export function Chat({ state, bot, send, onTogglePanel, onBack, onOpenHistory, o
                 <>
                   <div className="scrim" onClick={() => setMenu(false)} />
                   <div className="menu up" role="menu">
-                    <button type="button" role="menuitem" onClick={() => { setMenu(false); if (picker.current) { picker.current.accept = 'image/*'; picker.current.click() } }}>
+                    {isNativeApp() && (
+                      <button type="button" role="menuitem" onClick={() => { setMenu(false); const input = picker.current; if (input) { input.accept = 'image/*'; input.multiple = false; input.capture = 'environment'; input.click() } }}>
+                        <IconImage width={16} height={16} /> Hacer una foto
+                      </button>
+                    )}
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); const input = picker.current; if (input) { input.accept = 'image/*'; input.multiple = true; input.capture = ''; input.click() } }}>
                       <IconImage width={16} height={16} /> Foto o imagen
                     </button>
-                    <button type="button" role="menuitem" onClick={() => { setMenu(false); if (picker.current) { picker.current.accept = ''; picker.current.click() } }}>
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); const input = picker.current; if (input) { input.accept = ''; input.multiple = true; input.capture = ''; input.click() } }}>
                       <IconFile width={16} height={16} /> Archivo
                     </button>
                     <button type="button" role="menuitem" onClick={() => { setMenu(false); onChange('Crea una rutina: cada lunes a las 9:00 '); textarea.current?.focus() }}>

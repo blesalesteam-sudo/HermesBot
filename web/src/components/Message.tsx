@@ -2,6 +2,10 @@ import { memo, useEffect, useRef, useState } from 'react'
 
 import type { Attachment, ChatMessage, ToolCall, User } from '../../shared/protocol'
 import { clock, fileSize, renderMarkdown } from '../lib/format'
+import { needsAuthFetch } from '../../shared/native'
+import { openServerFile, ServerImage } from '../platform/files'
+import { isNativeApp } from '../platform/native'
+import { nativeBase } from '../platform/session'
 import { Avatar } from './Avatar'
 import { IconBolt, IconCheck, IconChevron, IconCopy, IconFile, IconHistory, IconPencil } from './icons'
 
@@ -50,8 +54,23 @@ function Attachments({ items, mine }: { items: Attachment[]; mine: boolean }) {
   return (
     <div className={`attachments${mine ? ' mine' : ''}`}>
       {items.map(a => a.kind === 'image' && (a.url || a.preview) ? (
-        <a key={a.id} className="att-image" href={a.url ?? a.preview} target="_blank" rel="noreferrer" title={a.name}><img src={a.url ?? a.preview} alt={a.name} loading="lazy" /></a>
+        isNativeApp() && a.url && needsAuthFetch(a.url, nativeBase()) ? (
+          <button key={a.id} type="button" className="att-image" title={a.name} onClick={() => void openServerFile(a.url!)}>
+            <ServerImage url={a.preview || a.url} alt={a.name} />
+          </button>
+        ) : (
+          <a key={a.id} className="att-image" href={a.url ?? a.preview} target="_blank" rel="noreferrer" title={a.name}><img src={a.url ?? a.preview} alt={a.name} loading="lazy" /></a>
+        )
       ) : a.url ? (
+        isNativeApp() && needsAuthFetch(a.url, nativeBase()) ? (
+          <button key={a.id} type="button" className="att-file link" title={`Descargar ${a.name}`} onClick={() => void openServerFile(a.url!, a.name)}>
+            <span className="att-icon"><IconFile width={18} height={18} /></span>
+            <span className="att-text">
+              <span className="att-name">{a.name}</span>
+              <span className="att-size">{fileSize(a.size)} · Descargar</span>
+            </span>
+          </button>
+        ) : (
         <a key={a.id} className="att-file link" href={a.url} target="_blank" rel="noreferrer" download={a.name} title={`Descargar ${a.name}`}>
           <span className="att-icon"><IconFile width={18} height={18} /></span>
           <span className="att-text">
@@ -59,6 +78,7 @@ function Attachments({ items, mine }: { items: Attachment[]; mine: boolean }) {
             <span className="att-size">{fileSize(a.size)} · Descargar</span>
           </span>
         </a>
+        )
       ) : (
         <div key={a.id} className="att-file">
           <span className="att-icon"><IconFile width={18} height={18} /></span>
