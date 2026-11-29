@@ -6,13 +6,13 @@ tags: [sdd, spec]
 timestamp: 2026-11-29T22:20:00Z
 topic: sdd
 slug: openbot-iphone
-status: draft
+status: aprobada
 ---
 
 # Spec — OpenBot en el iPhone
 
-> Slug: `openbot-iphone` · Status: draft · Created: 2026-11-29
-> Inherits: [constitution](../constitution.md) (sigue en borrador)
+> Slug: `openbot-iphone` · Status: aprobada (Dani, 2026-11-29) · Created: 2026-11-29
+> Inherits: [constitution](../constitution.md) (ratificada v1.0.0, 2026-11-29)
 > Sustituye a `movil-ios.md`, que se hizo sobre la beta antigua.
 
 ## Problema y por qué
@@ -89,7 +89,7 @@ La referencia es la web de OpenBot en el teléfono, abierta a pantalla completa 
 
 ## Puntos a clarificar
 
-- **pregunta abierta** — Dani aún no ha confirmado que el icono de la pantalla de inicio le basta, frente a la App Store.
+- **suposición tomada** — Dani ratificó el 2026-11-29 el icono de la pantalla de inicio (PWA), sin app nativa ni App Store (constitución, principio 3b). *Base:* respuesta de Dani, ratificada en la constitución. *Riesgo:* ninguno conocido; si cambia, se enmienda la constitución.
 - **suposición tomada** — no se construye app nativa en este ciclo. *Base:* el código público de la base ya no trae la app de iPhone, y la de la tienda no es nuestra. *Riesgo:* si el icono no puede avisar en su teléfono, se reabre en el contrato de avisos, no inventando aquí una app.
 - **decisión diferida** — cámara, compartir desde Fotos y dictado de Apple. No están probados. Entran en otro ciclo si Dani los pide.
 - **área no formulable** — qué pasa con la sesión del icono al cabo de muchas semanas. No se conoce la duración porque esa cifra está en la base, fuera de este repositorio.
