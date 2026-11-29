@@ -11,7 +11,8 @@ import { createUser, deleteUser, findUser, publicUser, publicUsers, updateUser }
 import { listBackups } from './backup.ts'
 import { config } from './config.ts'
 import { fetchBotFile, findBotFiles } from './files.ts'
-import { sendPush } from './push.ts'
+import { hasApnsDevices, sendApns } from './apns.ts'
+import { hasWebPushDevices, sendPush } from './push.ts'
 import { persist, saved, type ArchivedChat, type StoredUser } from './store.ts'
 import { GatewayClient } from './vendor/hermes-shared/node/gateway-client.ts'
 
@@ -280,7 +281,7 @@ export class Room {
       }
     }
 
-    if (!note || this.pushed.has(note.tag) || !saved.push?.devices.length) { return }
+    if (!note || this.pushed.has(note.tag) || (!hasWebPushDevices() && !hasApnsDevices())) { return }
 
     this.pushed.add(note.tag)
 
@@ -288,7 +289,10 @@ export class Room {
 
     const watching = new Set([...this.viewers].filter(v => v.visible && !v.only).map(v => v.user.id))
 
-    void sendPush(this.users.map(u => u.id).filter(id => id !== author && !watching.has(id)), note)
+    const targets = this.users.map(u => u.id).filter(id => id !== author && !watching.has(id))
+
+    void sendPush(targets, note)
+    void sendApns(targets, note)
   }
 
   private broadcast(ev: ServerEvent, except?: Viewer) {

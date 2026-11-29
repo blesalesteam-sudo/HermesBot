@@ -676,3 +676,31 @@ a.btn.btn-primary { color: var(--app); }
 .chip-check input { accent-color: var(--ink); margin: 0; }
 .field-hint b { font-weight: 600; color: var(--ink-2); }
 .field .chip-check input { width: auto; height: auto; padding: 0; border: 0; border-radius: 0; background: none; flex: none; }
+
+button.att-image { padding: 0; background: transparent; color: inherit; cursor: pointer; }
+button.att-file { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+
+/* La app del iPhone. En el navegador y en el Mac no hay data-native, así que esto no se aplica. */
+html[data-native="ios"] .sidebar {
+  padding-top: calc(11px + env(safe-area-inset-top));
+  padding-left: calc(11px + env(safe-area-inset-left));
+  padding-right: calc(11px + env(safe-area-inset-right));
+}
+html[data-native="ios"] .chat-float { top: calc(9px + env(safe-area-inset-top)); }
+html[data-native="ios"] .composer-wrap { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+html[data-native="ios"] .toast { bottom: calc(26px + env(safe-area-inset-bottom)); }
+html[data-native="ios"] .right-panel { padding-top: calc(12px + env(safe-area-inset-top)); }
+html[data-native="ios"] .login { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+html[data-native="ios"] .composer-btn,
+html[data-native="ios"] .send,
+html[data-native="ios"] .round-btn { width: 44px; height: 44px; }
+@media (max-width: 720px) {
+  html[data-native="ios"] .app { position: relative; overflow: hidden; }
+  html[data-native="ios"] .app .chat {
+    display: flex; position: absolute; inset: 0; z-index: 2;
+    transform: translateX(100%); transition: transform 0.22s ease;
+  }
+  html[data-native="ios"] .app.mobile-chat .chat { transform: none; }
+  html[data-native="ios"] .app:not(.mobile-chat) .chat { pointer-events: none; }
+  html[data-native="ios"] .app.mobile-chat .sidebar { display: flex; }
+}

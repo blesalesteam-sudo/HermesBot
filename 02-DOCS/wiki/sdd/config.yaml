@@ -26,8 +26,10 @@ testing:
   commands:
     apply:
       - cd desktop && npm test
+      - cd web && npm test
     verify:
       - cd web && npm run typecheck
+      - cd web && npm test
       - cd desktop && npm run typecheck
       - cd desktop && npm test
 phase_rules:

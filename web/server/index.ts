@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 
 import type { ClientCommand } from '../shared/protocol.ts'
-import { accountFromRequest, checkLogin, clearCookie, createUser, hasUsers, sessionCookie, tooManyAttempts } from './auth.ts'
+import { isNativeOrigin, tokenFromProtocols } from '../shared/native.ts'
+import { accountFromRequest, accountFromToken, checkLogin, clearCookie, createUser, hasUsers, sessionCookie, sessionToken, tooManyAttempts } from './auth.ts'
+import { addApnsDevice, apnsSettings, removeApnsDevice } from './apns.ts'
+import { applyNativeCors, originAllowed } from './http-guard.ts'
 import { backupPath, makeBackup, restoreBackup, startAutoBackup } from './backup.ts'
 import { config } from './config.ts'
 import { serveBotFile } from './files.ts'
@@ -49,18 +52,8 @@ function readBody(req: IncomingMessage): Promise<any> {
 const clientIp = (req: IncomingMessage) =>
   String(req.headers['x-forwarded-for'] ?? '').split(',')[0]!.trim() || req.socket.remoteAddress || 'desconocida'
 
-// Solo aceptamos acciones que vengan de la propia web (protege el login y el chat frente a otras páginas).
-function sameOrigin(req: IncomingMessage): boolean {
-  const origin = req.headers.origin
-
-  if (!origin) { return true }
-
-  try {
-    return new URL(origin).host === req.headers.host
-  } catch {
-    return false
-  }
-}
+// La web solo acepta su propio origen. La app del iPhone llega desde capacitor://localhost.
+// El detalle está en http-guard.ts. Un origen cualquiera sigue rechazado.
 
 function serveStatic(req: IncomingMessage, res: ServerResponse, path: string, frame?: string) {
   let file = normalize(join(DIST, decodeURIComponent(path)))
@@ -93,10 +86,20 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, path: string, fr
   createReadStream(file).pipe(res)
 }
 
+function sessionBody(req: IncomingMessage, token: string) {
+  return isNativeOrigin(typeof req.headers.origin === 'string' ? req.headers.origin : '') ? { ok: true, token } : { ok: true }
+}
+
 const server = createServer(async (req, res) => {
   const path = (req.url || '/').split('?')[0]!
 
   try {
+    if (applyNativeCors(req, res) && req.method === 'OPTIONS') {
+      res.writeHead(204)
+
+      return void res.end()
+    }
+
     if (path === '/health') { return json(res, 200, { ok: true }) }
 
     if (path === '/api/me') {
@@ -121,7 +124,7 @@ const server = createServer(async (req, res) => {
       const acc = accountFromRequest(req)
 
       if (!acc?.admin) { return json(res, 403, { error: 'Solo un administrador puede gestionar las copias.' }) }
-      if (!sameOrigin(req)) { return json(res, 403, { error: 'origin' }) }
+      if (!originAllowed(req)) { return json(res, 403, { error: 'origin' }) }
 
       if (path === '/api/restore') {
         if (req.method !== 'POST') { return json(res, 405, { error: 'method' }) }
@@ -158,7 +161,9 @@ const server = createServer(async (req, res) => {
 
       if (!acc) { return json(res, 401, { error: 'no_session' }) }
       if (path === '/api/push/key') { return json(res, 200, { key: pushPublicKey() }) }
-      if (req.method !== 'POST' || !sameOrigin(req)) { return json(res, 403, { error: 'origin' }) }
+      if (path === '/api/push/apns' && req.method === 'GET') { return json(res, 200, { configured: apnsSettings().configured }) }
+
+      if (req.method !== 'POST' || !originAllowed(req)) { return json(res, 403, { error: 'origin' }) }
 
       const body = await readBody(req)
 
@@ -173,21 +178,38 @@ const server = createServer(async (req, res) => {
 
         return json(res, 200, { ok: true })
       }
+
+      // El iPhone se apunta aquí. Sin la cuenta de Apple en el servidor, se guarda y no se llama a Apple.
+      if (path === '/api/push/apns') {
+        const result = addApnsDevice(acc.id, String(body.token ?? ''))
+
+        return result.ok ? json(res, 200, result) : json(res, 400, result)
+      }
+
+      if (path === '/api/push/apns/off') {
+        removeApnsDevice(String(body.token ?? ''))
+
+        return json(res, 200, { ok: true })
+      }
     }
 
     if (path === '/api/login' && req.method === 'POST') {
-      if (!sameOrigin(req)) { return json(res, 403, { error: 'origin' }) }
+      if (!originAllowed(req)) { return json(res, 403, { error: 'origin' }) }
       if (tooManyAttempts(clientIp(req))) { return json(res, 429, { error: 'too_many' }) }
 
       const body = await readBody(req)
       const acc = checkLogin(String(body.username ?? ''), String(body.password ?? ''))
 
-      return acc ? json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(acc) }) : json(res, 401, { error: 'bad_login' })
+      if (!acc) { return json(res, 401, { error: 'bad_login' }) }
+
+      const token = sessionToken(acc)
+
+      return json(res, 200, sessionBody(req, token), { 'set-cookie': sessionCookie(acc, token) })
     }
 
     // Estreno: mientras no exista ninguna cuenta, quien abre la web crea la del administrador.
     if (path === '/api/setup' && req.method === 'POST') {
-      if (!sameOrigin(req)) { return json(res, 403, { error: 'origin' }) }
+      if (!originAllowed(req)) { return json(res, 403, { error: 'origin' }) }
       if (hasUsers()) { return json(res, 409, { error: 'Ya hay una cuenta creada. Entra con tu usuario.' }) }
       if (tooManyAttempts(clientIp(req))) { return json(res, 429, { error: 'Demasiados intentos. Espera un minuto.' }) }
 
@@ -201,7 +223,11 @@ const server = createServer(async (req, res) => {
 
       const made = createUser({ username: String(body.username ?? ''), name: String(body.name ?? ''), password: String(body.password ?? ''), admin: true })
 
-      return made.user ? json(res, 200, { ok: true }, { 'set-cookie': sessionCookie(made.user) }) : json(res, 400, { error: made.error })
+      if (!made.user) { return json(res, 400, { error: made.error }) }
+
+      const token = sessionToken(made.user)
+
+      return json(res, 200, sessionBody(req, token), { 'set-cookie': sessionCookie(made.user, token) })
     }
 
     if (path === '/api/logout' && req.method === 'POST') {
@@ -230,17 +256,29 @@ const server = createServer(async (req, res) => {
   }
 })
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: 80 * 1024 * 1024 })
+const wss = new WebSocketServer({
+  noServer: true,
+  maxPayload: 80 * 1024 * 1024,
+  // Si la app manda el pase como subprotocolo, hay que devolverlo. Si no, se deja el que hubiera.
+  handleProtocols(protocols) {
+    for (const protocol of protocols) {
+      if (protocol.startsWith('hb-session.')) { return protocol }
+    }
+
+    return protocols.values().next().value || false
+  }
+})
 
 server.on('upgrade', (req, socket, head) => {
-  if ((req.url || '').split('?')[0] !== '/ws' || !sameOrigin(req)) {
+  if ((req.url || '').split('?')[0] !== '/ws' || !originAllowed(req)) {
     return void socket.destroy()
   }
 
   wss.handleUpgrade(req, socket, head, ws => {
     const query = new URL(req.url || '/', 'http://x').searchParams
     const widgetToken = query.get('widget')
-    const account = widgetToken ? null : accountFromRequest(req)
+    const protocolToken = tokenFromProtocols(req.headers['sec-websocket-protocol'])
+    const account = widgetToken ? null : (accountFromRequest(req) ?? (protocolToken ? accountFromToken(protocolToken) : null))
     const send = (ev: Parameters<Parameters<typeof room.join>[1]>[0]) => {
       if (ws.readyState === ws.OPEN) { ws.send(JSON.stringify(ev)) }
     }

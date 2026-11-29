@@ -1,4 +1,6 @@
 import type { ClientCommand, ServerEvent } from '../../shared/protocol'
+import { sessionProtocol } from '../../shared/native'
+import { nativeBase, nativeToken } from '../platform/session'
 
 export interface Connection {
   send(cmd: ClientCommand): void
@@ -6,9 +8,9 @@ export interface Connection {
 }
 
 /** Conexión real: un WebSocket con el servidor de hermesBot, con reconexión automática. */
-/** Dirección de una llamada a la web. En el escritorio conectado al servidor, sale por el puente local. */
+/** Dirección de una llamada a la web. En el escritorio conectado al servidor, sale por el puente local. En el iPhone, por la dirección guardada. */
 export function api(path: string): string {
-  const base = window.hermesDesktop?.serverBase?.() ?? ''
+  const base = window.hermesDesktop?.serverBase?.() || nativeBase()
 
   if (!base) return path
 
@@ -26,7 +28,11 @@ export function connectLive(onEvent: (ev: ServerEvent) => void, onState: (open: 
     const url = new URL(root)
     const proto = url.protocol === 'https:' ? 'wss:' : 'ws:'
 
-    ws = new WebSocket(`${proto}//${url.host}/ws${query}`)
+    const address = `${proto}//${url.host}/ws${query}`
+    const token = nativeToken()
+
+    // El navegador no puede poner cabeceras en el WebSocket. La app manda el pase como subprotocolo.
+    ws = token ? new WebSocket(address, [sessionProtocol(token)]) : new WebSocket(address)
     ws.onopen = () => {
       attempt = 0
       onState(true)

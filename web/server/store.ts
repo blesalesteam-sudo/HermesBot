@@ -49,6 +49,8 @@ interface Saved {
   widgets?: Widget[]
   /** Avisos con la app cerrada: llaves propias y dispositivos apuntados. */
   push?: { publicKey: string; privateKey: string; subject?: string; devices: { userId: string; endpoint: string; keys: { p256dh: string; auth: string }; ts: number }[] }
+  /** iPhone apuntados para avisos. No se habla con Apple hasta que el servidor tenga la cuenta de pago. */
+  apnsDevices?: { userId: string; token: string; ts: number }[]
 }
 
 const MAX_MESSAGES_PER_BOT = 600
@@ -61,7 +63,7 @@ function load(): Saved {
 
     return {
       users: data.users ?? [], bots: data.bots, sessions: data.sessions ?? {}, messages: data.messages ?? {},
-      lastActive: data.lastActive ?? {}, archive: data.archive ?? [], files: data.files ?? {}, autoBackup: data.autoBackup, widgets: data.widgets, push: data.push
+      lastActive: data.lastActive ?? {}, archive: data.archive ?? [], files: data.files ?? {}, autoBackup: data.autoBackup, widgets: data.widgets, push: data.push, apnsDevices: data.apnsDevices
     }
   } catch {
     return { users: [], sessions: {}, messages: {}, lastActive: {}, archive: [], files: {} }

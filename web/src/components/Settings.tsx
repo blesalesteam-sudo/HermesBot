@@ -4,6 +4,8 @@ import { USER_COLORS } from '../../shared/defaults'
 import type { Bot, ClientCommand, EngineId, ModelProvider, SignIn, User } from '../../shared/protocol'
 import { fileSize, shortWhen } from '../lib/format'
 import { api } from '../lib/connection'
+import { isNativeApp } from '../platform/native'
+import { authHeaders } from '../platform/session'
 import { canInstall, install, isInstalled, notifyBlocked, notifyOn, notifySupported, onInstallChange, setNotify } from '../lib/notify'
 import type { ClientState } from '../lib/store'
 import { Avatar } from './Avatar'
@@ -387,9 +389,37 @@ function ModelSection({ state, send }: { state: ClientState; send: Props['send']
 
 function AlertsSection() {
   const [on, setOn] = useState(notifyOn)
+  const [hint, setHint] = useState('')
   const [, refresh] = useState(0)
+  const native = isNativeApp()
 
   useEffect(() => onInstallChange(() => refresh(n => n + 1)), [])
+
+  if (native) {
+    return (
+      <>
+        <h3>Avisos y aplicación</h3>
+        <p className="settings-sub">Se guarda en este iPhone.</p>
+        <div className="rows">
+          <label className="set-row">
+            <div className="set-row-text">
+              <span>Avisarme cuando pase algo</span>
+              <small>{hint || 'Cuando un bot responde, pide permiso o alguien del equipo escribe y no estás en la app. Con la cuenta gratuita de Apple el aviso con la app cerrada queda preparado: llega cuando el servidor tenga la cuenta de desarrollador.'}</small>
+            </div>
+            <input type="checkbox" className="switch" checked={on} onChange={async e => {
+              const ok = await setNotify(e.target.checked)
+
+              setOn(ok)
+
+              const { iosPushHint } = await import('../platform/ios-notify')
+
+              setHint(iosPushHint())
+            }} aria-label="Avisos del iPhone" />
+          </label>
+        </div>
+      </>
+    )
+  }
 
   return (
     <>
@@ -468,7 +498,7 @@ function BackupSection({ state, send }: { state: ClientState; send: Props['send'
     setError('')
 
     try {
-      const res = await fetch(api('/api/restore'), { method: 'POST', headers: { 'content-type': 'application/gzip' }, body: file })
+      const res = await fetch(api('/api/restore'), { method: 'POST', headers: authHeaders({ 'content-type': 'application/gzip' }), body: file })
 
       if (!res.ok) {
         setError(((await res.json().catch(() => ({}))) as { error?: string }).error || 'No pude restaurar la copia.')
@@ -671,6 +701,16 @@ export function Settings({ state, send, theme, onTheme, onClose, initial = 'perf
         </nav>
         <div className="settings-body">
           <button className="round-btn settings-close" onClick={onClose} aria-label="Cerrar"><IconX width={17} height={17} /></button>
+          {isNativeApp() && (
+            <div className="rows" style={{ marginBottom: 16 }}>
+              <div className="set-row">
+                <div className="set-row-text">
+                  <span>Estás en el iPhone</span>
+                  <small>Claude Code y los archivos del Mac no están aquí. El bot es el del servidor compartido, el mismo de la web.</small>
+                </div>
+              </div>
+            </div>
+          )}
           {window.hermesDesktop && !state.engine && (
             <div className="rows" style={{ marginBottom: 16 }}>
               <div className="set-row">

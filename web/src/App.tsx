@@ -10,9 +10,15 @@ import { Palette, type PaletteAction } from './components/Palette'
 import { RightPanel } from './components/RightPanel'
 import { type Section, Settings } from './components/Settings'
 import { Sidebar } from './components/Sidebar'
+import { needsAuthFetch } from '../shared/native'
 import { type Connection, api, connectDesktop, connectLive } from './lib/connection'
 import { connectDemo, DEMO_USERS } from './lib/demo'
 import { notifyFor, refreshPush } from './lib/notify'
+import { openServerFile } from './platform/files'
+import { applyStatusBar, watchExternalLinks, watchKeyboard } from './platform/ios'
+import { isNativeApp } from './platform/native'
+import { ServerScreen } from './platform/ServerScreen'
+import { authHeaders, clearNativeToken, forgetNativeServer, loadNativeSession, nativeBase, nativeToken } from './platform/session'
 import { type ClientState, reduce } from './lib/store'
 
 declare const __DEMO__: boolean
@@ -59,6 +65,8 @@ export function App() {
   const [seen, setSeen] = useState<Record<string, number>>(() => {
     try { return JSON.parse(store.get('hb-seen') ?? '{}') as Record<string, number> } catch { return {} }
   })
+  const native = isNativeApp()
+  const [gate, setGate] = useState<'boot' | 'url' | 'ready'>(native ? 'boot' : 'ready')
   const conn = useRef<Connection | null>(null)
   const latest = useRef<ClientState | null>(null)
 
@@ -67,15 +75,32 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     store.set('hb-theme', theme)
-  }, [theme])
+    if (native) void applyStatusBar(theme)
+  }, [theme, native])
 
   useEffect(() => {
-    if (__DEMO__) { return }
+    if (!native) return
+
+    void loadNativeSession().then(saved => setGate(saved?.url ? 'ready' : 'url'))
+
+    const stopKeyboard = watchKeyboard()
+    const stopLinks = watchExternalLinks()
+
+    return () => {
+      stopKeyboard()
+      stopLinks()
+    }
+  }, [native])
+
+  useEffect(() => {
+    if (__DEMO__ || gate !== 'ready') { return }
     if (window.hermesDesktop && !window.hermesDesktop.serverBase()) { return }
-    fetch(api('/api/me'))
+    if (native && !nativeBase()) { setAuth('out'); return }
+
+    fetch(api('/api/me'), nativeToken() ? { headers: authHeaders() } : undefined)
       .then(async r => setAuth(r.ok ? 'in' : (await r.json().catch(() => ({}))).setup ? 'setup' : 'out'))
       .catch(() => setAuth('out'))
-  }, [])
+  }, [gate, native])
 
   useEffect(() => {
     const onEvent = (ev: ServerEvent) => {
@@ -96,8 +121,13 @@ export function App() {
     } else if (!__DEMO__ && auth === 'in') {
       conn.current = connectLive(onEvent, open => {
         if (open) { conn.current?.send({ t: 'visible', on: document.visibilityState === 'visible' }) }
+      }, '', () => {
+        if (native) void clearNativeToken().then(() => setAuth('out'))
+        else location.reload()
       })
-      void refreshPush()
+
+      if (native) void import('./platform/ios-notify').then(mod => mod.refreshIosPush())
+      else void refreshPush()
     } else {
       return
     }
@@ -125,11 +155,13 @@ export function App() {
     document.addEventListener('visibilitychange', onVisible)
     navigator.serviceWorker?.addEventListener('message', onMessage)
 
+    if (native) void import('./platform/ios-notify').then(mod => mod.listenIosPush(id => open(id)))
+
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
       navigator.serviceWorker?.removeEventListener('message', onMessage)
     }
-  }, [])
+  }, [native])
 
   const bot = state ? state.bots.find(b => b.id === activeId) ?? state.bots[0]! : null
   const activeCount = bot && state ? (state.messages[bot.id] ?? []).length : 0
@@ -203,9 +235,48 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    if (!native) return
+
+    const onPop = () => setMobileChat(false)
+
+    window.addEventListener('popstate', onPop)
+
+    return () => window.removeEventListener('popstate', onPop)
+  }, [native])
+
+  useEffect(() => {
+    if (!native) return
+
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as HTMLElement | null)?.closest?.('a')
+
+      if (!link) return
+
+      const href = link.getAttribute('href') || ''
+
+      if (!needsAuthFetch(href, nativeBase())) return
+
+      event.preventDefault()
+      void openServerFile(href, link.getAttribute('download') || undefined)
+    }
+
+    document.addEventListener('click', onClick)
+
+    return () => document.removeEventListener('click', onClick)
+  }, [native])
+
   const logout = async () => {
     if (window.hermesDesktop) {
       setToast({ text: 'En el escritorio no hay sesión que cerrar: las conversaciones se quedan en este Mac.' })
+
+      return
+    }
+
+    if (native) {
+      await fetch(api('/api/logout'), { method: 'POST', headers: authHeaders() }).catch(() => undefined)
+      await clearNativeToken()
+      setAuth('out')
 
       return
     }
@@ -221,12 +292,20 @@ export function App() {
     location.reload()
   }
 
+  if (gate === 'boot') {
+    return <div className="loading"><span className="dots"><i /><i /><i /></span></div>
+  }
+
+  if (gate === 'url') {
+    return <ServerScreen onReady={() => setGate('ready')} />
+  }
+
   if (__DEMO__ && !demoUser) {
     return <Login demoUsers={DEMO_USERS} onDemoPick={setDemoUser} />
   }
 
   if (!__DEMO__ && !window.hermesDesktop && (auth === 'out' || auth === 'setup')) {
-    return <Login setup={auth === 'setup'} onLoggedIn={() => setAuth('in')} />
+    return <Login setup={auth === 'setup'} onLoggedIn={() => setAuth('in')} onChangeServer={native ? () => { void forgetNativeServer().then(() => setGate('url')) } : undefined} />
   }
 
   if (!state) {
@@ -235,7 +314,14 @@ export function App() {
 
   if (!bot) { return null }
 
-  const select = (id: string) => { setActiveId(id); store.set('hb-bot', id); setMobileChat(true) }
+  const select = (id: string) => {
+    setActiveId(id)
+    store.set('hb-bot', id)
+
+    if (native && window.matchMedia('(max-width: 720px)').matches && !mobileChat) history.pushState({ hb: 'chat' }, '')
+
+    setMobileChat(true)
+  }
   const togglePanel = () => setPanelOpen(o => { store.set('hb-panel', o ? '0' : '1'); return !o })
   const toggleTheme = () => setTheme(t => (t === 'dark' ? 'light' : 'dark'))
   const ask = (botId: string, text: string) => {
@@ -274,7 +360,10 @@ export function App() {
         bot={bot}
         send={send}
         onTogglePanel={togglePanel}
-        onBack={() => setMobileChat(false)}
+        onBack={() => {
+          if (native && (history.state as { hb?: string } | null)?.hb === 'chat') history.back()
+          else setMobileChat(false)
+        }}
         onOpenHistory={() => setHistoryOpen(true)}
         prefill={prefill?.botId === bot.id ? prefill : null}
       />

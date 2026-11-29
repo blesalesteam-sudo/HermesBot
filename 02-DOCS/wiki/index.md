@@ -29,6 +29,7 @@ Reglas, contrato y diario. La constitución no está ratificada.
 | [Plan del iPhone](sdd/plans/movil-ios.md) | La pantalla se reutiliza. El proyecto de Xcode vive aparte. | 2026-11-29 | 1.0 |
 | [Decisiones](sdd/decisions.md) | Hermes al arrancar. Dani y Ezequiel comparten el motor del servidor. | 2026-11-29 | 1.0 |
 | [Progreso](sdd/progress/escritorio-electron.md) | Pruebas vistas y lo que Dani tiene que confirmar. | 2026-11-28 | 1.0 |
+| [Progreso del iPhone](sdd/progress/movil-ios.md) | Pruebas hechas aquí y lo que solo se puede ver en el iPhone. | 2026-11-29 | 1.0 |
 
 ## harness
 
