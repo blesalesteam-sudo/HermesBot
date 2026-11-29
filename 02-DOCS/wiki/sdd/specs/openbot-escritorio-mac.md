@@ -154,10 +154,10 @@ Por orden de dónde se puede comprobar:
 
 **En Linux (sin Mac), automático, en el CI y a mano:**
 
-1. `node --test openbot-mac/test/` pasa (detalle en «Tests»).
+1. `node --test "openbot-mac/test/*.test.mjs"` pasa (detalle en «Tests»). Ojo: en Node 24 `node --test <carpeta>` no recorre la carpeta, la toma como un archivo y falla; hay que pasar el patrón de archivos entre comillas, como hace el workflow y `npm test` en `openbot-mac/`.
 2. Los cuatro parches se aplican **limpios** sobre el commit fijado (`--fuzz=0`, sin `.rej` ni `.orig`), y el árbol parcheado cumple las aserciones de la tabla de criterios.
 3. Una prueba de humo con Electron bajo `xvfb` contra un servidor falso con el descriptor de OpenBot: pantalla de inicio, dirección guardada, cookie persistente tras reiniciar, enlace externo desviado.
-4. Se guarda la salida de todo en `02-DOCS/wiki/sdd/verifications/` al cerrar.
+4. Se guarda la salida de todo en `02-DOCS/wiki/sdd/verifications/` al cerrar (ver «Verificación»).
 
 **En un Mac, a mano, una vez (Dani, con el primer `.dmg` real):** pasos 5 a 9 de «Criterios de aceptación».
 
@@ -165,7 +165,12 @@ Por orden de dónde se puede comprobar:
 
 ## Tests (qué y con qué)
 
-Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfile). La carpeta `openbot-mac/test/`:
+Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfile). Se lanzan con `node --test "openbot-mac/test/*.test.mjs"` (desde la raíz) o `npm test` (desde `openbot-mac/`). La carpeta `openbot-mac/test/`:
+
+- Necesitan red la primera vez (descargan la carcasa de GitHub, unos 15 s). La descarga y el árbol parcheado se guardan en `openbot-mac/.trabajo/pruebas/` y se comparten entre archivos de prueba; el parcheado se rehace solo si cambian parches, overlay o scripts. Borrar `.trabajo/` lo fuerza todo de nuevo.
+- `smoke.test.mjs` es la lenta (unos 12 s de arranques de Electron, más si es la primera vez). **Se salta con `OPENBOT_SALTAR_HUMO=1`**, y se salta sola, diciendo el motivo, si no es Linux, falta `xvfb-run` o falta el binario de Electron (`node node_modules/electron/install.js`).
+- `ayuda.mjs` y `fixtures/` son apoyo, no pruebas. Los archivos `*.node-test.mjs` de la base los ejecuta `base-tests.test.mjs` con su propio `node --test`.
+
 
 | Test | Qué comprueba |
 |---|---|
@@ -176,7 +181,8 @@ Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfi
 | `icon.test.mjs` | El icono generado desde `gen-openbot-logo.mjs` es PNG de 1024×1024 y no es el de la base (`build/icon.icns` de OpenMausBot). |
 | `workflow.test.mjs` | `release-mac.yml`: solo `workflow_dispatch` con `version`; `contents: write` y nada más; runner `macos-15`; patrón `X.Y.Z`; el bloque de firma está comentado y sin valores; la ficha dice los pasos de macOS en español. Pasa `actionlint` si está instalado en el CI. |
 | `base-tests.test.mjs` | En el árbol parcheado, pasan los tests de la propia base de lo que reutilizamos: `server-probe`, `server-address`, `saved-server`, `desktop-notifications` y `main-navigation` (`node --test` sobre sus `*.node-test.mjs`). |
-| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la pantalla de inicio; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. Si en la base este arranque no es posible bajo `xvfb`, se anota y la prueba pasa a ser del Mac (punto a clarificar). |
+| `alcance.test.mjs` | El parche `03` no deja entrar funciones que la web no tiene: sin barra lateral de lugares, sin atajo global de dictado, sin «abrir al iniciar sesión» y un solo elemento nuevo de menú, `Cambiar servidor…`. |
+| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la pantalla de inicio; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. El hook de prueba (`fixtures/hook-humo.cjs`, cargado con `-r`) sustituye `shell.openExternal` y cuenta ventanas; habla por stdout, sin abrir puerto de depuración. Con la dirección guardada caída vuelve a la pantalla de inicio sin borrar la dirección. Se puede saltar (ver arriba). |
 
 ## Comportamiento
 
@@ -204,9 +210,28 @@ Cada uno es sí o no. `[Linux]` se comprueba en la máquina de desarrollo o el C
 13. **[Mac]** Given la primera apertura del `.dmg` sin firma de Apple, When macOS avisa de desarrollador no identificado, Then la ficha del release permite abrirla con pasos del propio sistema, sin cuenta de pago de Apple.
 14. **[Linux]** Given el repositorio, When se ve `.github/workflows/release-mac.yml`, Then solo tiene `workflow_dispatch` con una entrada `version` de forma `X.Y.Z`, publica en GitHub Releases del repo `blesalesteam-sudo/HermesBot`, y el bloque de firma y notarización está comentado sin valores.
 15. **[Mac, tras fusionar]** Given la pull request fusionada, When Dani lanza el workflow con una versión, Then aparece el release `openbot-mac-v<versión>` con un solo `.dmg` universal y su `.sha256`; si el universal no se pudo construir, con un `.dmg` por arquitectura y dicho en la ficha.
-16. **[Linux]** Given `node --test openbot-mac/test/`, When se ejecuta, Then todo pasa, y la salida se guarda como evidencia.
+16. **[Linux]** Given `node --test "openbot-mac/test/*.test.mjs"`, When se ejecuta, Then todo pasa, y la salida se guarda como evidencia.
 17. **[Linux]** Given la web de OpenBot, When se usa como hasta ahora, Then entrar y hablar con el bot principal sigue igual, y `git diff` de la rama no toca `hermesbot-next/`, `web/` ni Railway.
 18. **[Mac]** Given la app abierta con la sesión iniciada, When se compara con la web de OpenBot de Railway en el navegador, Then la interfaz, los usuarios y los datos son los mismos, y la ventana no muestra barra lateral de lugares, ni pide permisos ni registra atajos de teclado globales por su cuenta, ni ofrece funciones que la web no tiene.
+
+## Verificación
+
+Hecha el 2026-11-29 en Linux (Node 24.22.1, Electron 43.5.0), sobre la rama `openbot/fase1-mac`. Registro completo, con la salida de las pruebas, el plan de vuelta atrás y las capas no ejecutadas: `verifications/openbot-escritorio-mac-2026-11-29.md`.
+
+**El `.dmg` no se puede generar en Linux** (necesita `hdiutil` de macOS) y no se ha generado. Lo que sí se hizo: construir Electron para Linux sin empaquetar (`construir.mjs --solo-dir`, código 0, sin `app-update.yml`) y arrancarlo bajo `xvfb` contra un servidor falso.
+
+Suite: `node --test "openbot-mac/test/*.test.mjs"` → **71 pruebas, 71 pasan** (31 s). Sin `actionlint` instalado, una se salta; con `OPENBOT_SALTAR_HUMO=1`, se salta además la de humo.
+
+| # | Criterio | Estado | Evidencia |
+|---|---|---|---|
+| 1 | [Linux] HEAD = `OMB_COMMIT` | Verificado | `descargar.mjs` → `83d18e3…`; `fetch.test.mjs` |
+| 2 | [Linux] cuatro parches limpios | Verificado | `patches.test.mjs` (`--fuzz=0`, sin `.rej`/`.orig`/desfase; doble aplicación falla) |
+| 3 | [Linux] identidad, sin `publish`/`protocols`/`milind-soni` | Verificado | `patched-tree.test.mjs` |
+| 4 | [Linux] sin `startUpdater` ni `app-update.yml` | Verificado, con un límite | `patched-tree.test.mjs` y construcción `--dir`; no se espió el tráfico de red |
+| 14 | [Linux] workflow solo manual, `X.Y.Z`, firma comentada | Verificado | `workflow.test.mjs` y `actionlint` 1.7.7 |
+| 16 | [Linux] la suite pasa y se guarda la salida | Verificado | 71/71; salida en el registro |
+| 17 | [Linux] la rama no toca `hermesbot-next/`, `web/` ni Railway | Verificado solo el diff (vacío) | no se ha usado la web de Railway |
+| 5–13, 15, 18 | [Mac] | **No verificados** | necesitan el `.dmg` en un Mac |
 
 ## Lo que NO se puede verificar en Linux
 
