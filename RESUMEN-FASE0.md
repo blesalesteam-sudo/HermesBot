@@ -14,29 +14,17 @@ Recomiendo el icono de la pantalla de inicio: Safari, Compartir, Añadir a panta
 
 El detalle, con enlaces y commits, está en `02-DOCS/wiki/openbot/investigacion-fase0.md`.
 
-## Lo que tienes que responder
+## Ratificado por Dani el 2026-11-29
 
-1. **¿La ventana del Mac abre el servidor, o cada Mac lleva su copia?**
-   - A) Abre el servidor. Los dos veis lo mismo. Es lo que recomiendo.
-   - B) Cada Mac tiene su copia, con su propio motor.
+La constitución ya obliga (v1.0.0). Sus respuestas:
 
-2. **¿El iPhone cómo lo quieres?**
-   - A) Icono en la pantalla de inicio, sin pagar Apple. Es lo que recomiendo.
-   - B) App en la App Store. Hay que pagar la cuenta y pasar la revisión de Apple.
+1. **Mac:** la ventana abre el servidor de Railway; no lleva copia local.
+2. **iPhone:** icono en la pantalla de inicio, sin App Store ni cuenta de Apple.
+3. **Aviso del Mac:** se queda «desarrollador no identificado»; sin firma por ahora.
+4. **Avisos:** al icono de OpenBot y también por WhatsApp o Telegram, con los bots que ya existen.
+5. **Reglas de la casa:** sí, tal cual están en la constitución.
 
-3. **¿El aviso del Mac («desarrollador no identificado») se puede quedar por ahora?**
-   - A) Sí. Sin firma. Es lo que recomiendo.
-   - B) No. Pagar la cuenta de Apple para que abra limpio.
-
-4. **¿Los avisos solo en el icono de OpenBot, o también por WhatsApp o Telegram?**
-   - A) Solo el icono. Es lo que recomiendo como camino principal.
-   - B) El icono y, además, WhatsApp o Telegram, por si el icono falla.
-
-5. **¿Estas son las reglas de la casa?** No reescribir la base, solo parches pequeños. Todo en español. Un servidor para los dos. Hermes con tu OpenAI como motor. Sin firma de Apple por ahora. Prueba obligatoria en lo que se toque.
-   - A) Sí.
-   - B) Quiero cambiar algo. Dilo en una frase.
-
-Hasta que contestes, la constitución sigue en borrador y no obliga.
+**Siguiente paso: fase 1 (app de Mac).**
 
 ## Fase 1, primer paso
 
