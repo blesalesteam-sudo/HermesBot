@@ -1,0 +1,161 @@
+# Release de la ventana de OpenBot para el Mac (.dmg universal, sin firma de Apple).
+# Solo se lanza a mano (Actions > Release Mac > Run workflow) con una versión X.Y.Z.
+# GitHub solo deja lanzar a mano un workflow que ya está en la rama por defecto: la primera release
+# sale después de fusionar la pull request que lo añade.
+name: Release Mac
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión de la app, con la forma X.Y.Z (por ejemplo 0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-mac
+  cancel-in-progress: false
+
+env:
+  REPO_RELEASES: blesalesteam-sudo/HermesBot
+
+jobs:
+  pruebas:
+    name: Pruebas (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Comprobar la versión
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "La versión debe tener la forma X.Y.Z, por ejemplo 0.1.0." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: openbot-mac/package-lock.json
+      - name: Instalar herramientas
+        working-directory: openbot-mac
+        run: npm ci
+      - name: Pruebas de openbot-mac
+        run: node --test "openbot-mac/test/*.test.mjs"
+
+  construir:
+    name: Construir y publicar (macOS)
+    needs: pruebas
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: openbot-mac-v${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: openbot-mac/package-lock.json
+
+      - name: Comprobar que la versión no existe ya
+        run: |
+          if gh release view "$TAG" --repo "$REPO_RELEASES" >/dev/null 2>&1; then
+            echo "Ya existe el release $TAG. Elige otra versión." >&2
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags "https://github.com/$REPO_RELEASES.git" "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Ya existe el tag $TAG. Elige otra versión." >&2
+            exit 1
+          fi
+
+      - name: Instalar herramientas
+        working-directory: openbot-mac
+        run: npm ci
+
+      - name: Descargar la carcasa en el commit fijado
+        run: node openbot-mac/scripts/descargar.mjs --destino "$RUNNER_TEMP/omb"
+
+      - name: Aplicar los parches y el overlay
+        run: node openbot-mac/scripts/parchear.mjs --destino "$RUNNER_TEMP/omb"
+
+      # Bloque de firma y notarización con una cuenta de Apple: queda comentado (constitución, principio 12).
+      # Para activarlo en el futuro: guardar estos valores como secretos del repositorio (nunca en claro aquí),
+      # quitar `identity: "-"` de electron-builder.yml (parche 04) y poner `notarize: true`.
+      # - name: Firmar y notarizar
+      #   env:
+      #     CSC_LINK: ${{ secrets.CSC_LINK }}
+      #     CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      #     APPLE_ID: ${{ secrets.APPLE_ID }}
+      #     APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      #     APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      #   run: node openbot-mac/scripts/construir.mjs --version "$VERSION" --destino "$RUNNER_TEMP/omb"
+
+      - name: Construir el .dmg universal (firma ad hoc)
+        id: universal
+        continue-on-error: true
+        run: node openbot-mac/scripts/construir.mjs --version "$VERSION" --destino "$RUNNER_TEMP/omb" --arch universal
+
+      # Plan B (decisión D4): si el universal no se puede mezclar en el runner, un .dmg por arquitectura.
+      - name: Plan B, un .dmg por arquitectura
+        if: steps.universal.outcome == 'failure'
+        run: |
+          rm -rf "$RUNNER_TEMP/omb/release"
+          node openbot-mac/scripts/construir.mjs --version "$VERSION" --destino "$RUNNER_TEMP/omb" --arch arm64
+          node openbot-mac/scripts/construir.mjs --version "$VERSION" --destino "$RUNNER_TEMP/omb" --arch x64
+          echo "PLAN_B=1" >> "$GITHUB_ENV"
+
+      - name: Sumas sha256 y ficha del release
+        run: |
+          cd "$RUNNER_TEMP/omb/release"
+          ls -1 OpenBot-*.dmg
+          for f in OpenBot-*.dmg; do shasum -a 256 "$f" > "$f.sha256"; done
+          if [ -n "${PLAN_B:-}" ]; then
+            ARCH_TXT="No se pudo construir el .dmg universal, así que hay uno por arquitectura: \`-arm64\` para los Mac con chip de Apple (M1 o posterior) y \`-x64\` para los Mac con Intel."
+          else
+            ARCH_TXT="Un solo archivo \`OpenBot-${VERSION}-universal.dmg\` sirve para los Mac con chip de Apple y para los Intel."
+          fi
+          cat > "$RUNNER_TEMP/ficha.md" <<FICHA
+          ## OpenBot para el Mac ${VERSION}
+
+          La ventana de OpenBot. Abre tu servidor de OpenBot; no arranca nada en el Mac.
+
+          ${ARCH_TXT}
+
+          ### Instalar
+          1. Baja el \`.dmg\`.
+          2. Ábrelo y arrastra **OpenBot** a **Aplicaciones**.
+          3. Abre OpenBot. La primera vez te pide la dirección de tu OpenBot.
+
+          ### Si macOS no la deja abrir
+          Esta app no lleva firma de Apple (no hay cuenta de pago), así que macOS avisa de «desarrollador no identificado».
+          1. Intenta abrir OpenBot una vez y cierra el aviso.
+          2. Ve a **Ajustes del Sistema > Privacidad y seguridad**.
+          3. Abajo, junto a «OpenBot», pulsa **Abrir igualmente** y pon tu contraseña del Mac.
+             En macOS 15 o posterior el clic derecho > Abrir ya no basta.
+          4. Último recurso, en Terminal:
+             \`xattr -dr com.apple.quarantine /Applications/OpenBot.app\`
+
+          Para actualizar, baja el \`.dmg\` nuevo e instálalo encima. La app no se actualiza sola.
+
+          Comprueba la descarga con el archivo \`.sha256\` si quieres.
+
+          Lleva dentro la licencia y el aviso de OpenMausBot (Apache-2.0).
+          FICHA
+
+      - name: Publicar en GitHub Releases
+        run: |
+          gh release create "$TAG" \
+            --repo "$REPO_RELEASES" \
+            --target "$GITHUB_SHA" \
+            --title "OpenBot para el Mac $VERSION" \
+            --notes-file "$RUNNER_TEMP/ficha.md" \
+            "$RUNNER_TEMP"/omb/release/OpenBot-*.dmg \
+            "$RUNNER_TEMP"/omb/release/OpenBot-*.dmg.sha256

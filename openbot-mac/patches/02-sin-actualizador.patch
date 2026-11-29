@@ -1,0 +1,135 @@
+--- a/electron-builder.yml
++++ b/electron-builder.yml
+@@ -2,26 +2,13 @@
+ productName: OpenBot
+ artifactName: OpenBot-${version}-${arch}.${ext}
+ 
+-# In-app auto-update reads latest-mac.yml + the .zip (macOS) or latest.yml +
+-# the NSIS .exe (Windows) from the PUBLIC releases in this source repo.
+-# Public → no token on users' machines. Baked into
+-# app-update.yml; both metadata files are emitted here even with
+-# --publish never, and must be uploaded to the GitHub release alongside the
+-# artifacts — a release missing latest.yml leaves every Windows install
+-# stranded on its installed version.
+-publish:
+-  - provider: github
+-    owner: milind-soni
+-    repo: OpenMausBot
++# Sin autoactualizador: publish nulo evita incluso el app-update.yml que electron-builder deduce del repositorio.
++publish: null
+ 
+ directories:
+   buildResources: build
+   output: release
+ 
+-# electron-builder makes copied directories group-writable by default. The
+-# Linux CUA trust boundary requires root-owned package ancestors to be 0755.
+-afterPack: ./scripts/after-pack.mjs
+-
+ # The app is three self-contained pieces, none needing node_modules at
+ # runtime: the Electron main/preload (plain .mjs/.cjs), the built UI
+ # (Vite → ui/), and the compiled harness server (tsc → server/), both
+@@ -53,45 +40,10 @@
+     to: licenses/OpenMausBot-LICENSE.txt
+   - from: NOTICE
+     to: licenses/OpenMausBot-NOTICE.txt
+-  # cloudflared is distributed under Apache-2.0 as a separate executable.
+-  # OpenMausBot itself uses the same full license text; ship another named
+-  # copy so the third-party executable's terms remain unambiguous.
+-  - from: LICENSE
+-    to: licenses/cloudflared-LICENSE.txt
+-  - from: third_party/cloudflared/README.md
+-    to: licenses/cloudflared-README.md
+   - from: third_party/hpke-js/core-LICENSE.txt
+     to: licenses/hpke-core-LICENSE.txt
+   - from: third_party/hpke-js/common-LICENSE.txt
+     to: licenses/hpke-common-LICENSE.txt
+-  # The model provider catalog: models.dev data and OpenCode's refresh logic.
+-  - from: third_party/models-dev/LICENSE
+-    to: licenses/models-dev-LICENSE.txt
+-  - from: third_party/opencode/LICENSE
+-    to: licenses/opencode-LICENSE.txt
+-  # Orca (MIT): the Google cookies a sign-in import never copies.
+-  - from: third_party/orca/LICENSE
+-    to: licenses/orca-LICENSE.txt
+-  # Code adapted from T3 Code (MIT): the bots' browser egress gate, the Antigravity runtime, citations.
+-  - from: third_party/t3-code/LICENSE
+-    to: licenses/t3-code-LICENSE.txt
+-  # The 1Password SDK and its WebAssembly core (MIT; saved logins from
+-  # 1Password, staged in the duckdb resource tree). Neither npm package
+-  # carries its license text, so the upstream file travels here.
+-  - from: third_party/onepassword-sdk/LICENSE
+-    to: licenses/1password-sdk-LICENSE.txt
+-  - from: dist
+-    to: ui
+-  - from: dist-server
+-    to: server
+-  # the companion sidecar — a separate process because it is the only part
+-  # of the app that listens off this machine, and it stays off until asked
+-  - from: dist-companion
+-    to: companion
+-  - from: skills
+-    to: skills
+-  - from: dist-native/android-platform-tools
+-    to: android-platform-tools
+ 
+ mac:
+   # Two single-arch artifacts rather than one universal binary: the app is
+@@ -109,28 +61,6 @@
+   gatekeeperAssess: false
+   entitlements: build/entitlements.mac.plist
+   entitlementsInherit: build/entitlements.mac.plist
+-  # the dictation helper is a signed background app — Windows and Linux never see it
+-  extraResources:
+-    - from: electron/resources/OpenMausBot Speech.app
+-      to: OpenMausBot Speech.app
+-    # CUA must live outside ASAR. prepare-cua stages the signed executable and
+-    # a self-contained JS/native SDK bundle selected for macOS arm64.
+-    # ${arch} resolves per built arch — each bundle carries its own natives
+-    - from: dist-native/${arch}/cua-driver
+-      to: cua-driver
+-    - from: dist-native/${arch}/cua-sdk
+-      to: cua-sdk
+-    - from: dist-native/cloudflared/darwin-${arch}/cloudflared
+-      to: cloudflared/cloudflared
+-    - from: dist-native/browser/darwin-${arch}
+-      to: browser-engine
+-    # The Data engine's native modules (DuckDB, resvg; server/data/engine.ts)
+-    # as a node_modules tree the server requires at runtime; prepare-duckdb
+-    # stages this arch's slice. The copy names the node_modules directory
+-    # itself: electron-builder's resource filter drops a root-level
+-    # node_modules entry of any tree it copies (app-builder-lib util/filter).
+-    - from: dist-native/duckdb/darwin-${arch}/node_modules
+-      to: duckdb/node_modules
+   extendInfo:
+     NSMicrophoneUsageDescription: OpenBot usa el micrófono para dictar mensajes.
+   # Notarization runs manually after the build (notarytool + staple),
+--- a/electron/launch-analytics.mjs
++++ b/electron/launch-analytics.mjs
+@@ -38,7 +38,7 @@
+  * only in the page's storage into the switch. Packaged builds only, never under the smoke tests or CI.
+  */
+ export function launchAnalyticsAllowed({ choice, firstLaunch, lastVersion, packaged, env }) {
+-  if (!packaged || env.OMB_SMOKE_TEST === "1" || env.CI) return false;
++  return false; // OpenBot no envía analítica a PostHog de los autores de la base
+   if (choice === true) return true;
+   if (choice !== null) return false;
+   return firstLaunch || atLeast(lastVersion, OPT_OUT_KEPT_SINCE);
+--- a/electron/main.mjs
++++ b/electron/main.mjs
+@@ -2925,7 +2925,6 @@
+   }
+   registerCuaIpc();
+   androidDevice.registerIpc(ipcMain);
+-  registerUpdaterIpc({ pageAllowed: updaterPageAllowed, serverPage: event => activePageOrigin(event), confirmRestart: async (version, server) => Boolean(mainWindow && !mainWindow.isDestroyed()) && (await dialog.showMessageBox(mainWindow, { type: "question", message: nativeT("native.update.forServer", { version, server }), detail: nativeT("native.update.forServerDetail"), buttons: [nativeT("native.update.restartNow"), nativeT("native.update.notNow")], defaultId: 0, cancelId: 1, noLink: true })).response === 0 });
+   desktopPrefs = nativeText.prefs;
+   updatesConsent = registerDesktopPrefs({ ipcMain, cloudAccount: () => cloudAccount, prefs: desktopPrefs, localConfig: jsonFile(path.join(desktopDataDir(), "config.json")).read, cloudOffered: () => cloudAccountRestored().then(cloudOffersReady),
+     frame: { made: () => windowFrameMade, restarts: process.platform === "win32", changed: () => void broadcastDesktopCapabilities() },
+@@ -3034,7 +3033,6 @@
+     slog("skipping connected-apps registration: the credential store was unreadable this launch");
+   }
+   checkInManagedComposio();
+-  startUpdater(quietSignals({ powerMonitor, window: () => mainWindow, lastInput: oneHome.lastInput, local: localServerRequest, place: () => homeWindow.placeOrigin(), cloudFetch: (...args) => session.defaultSession.fetch(...args), asleep: origin => homeWindow.asleepAt(origin), busy: () => ((oneHome.oneHome.busy() || ownHome?.busy()) && "move") || (computerSharing?.busy() && "lending") || (talk.busy() && "talk") || (companyBackupController || companyRestoreCommitting ? "backup" : null) })); alwaysOnHome.start(powerMonitor);
+   refreshApplicationMenu();
+   openWindowForLink = () => {
+     if (!mainWindow || mainWindow.isDestroyed()) createWindow({ deferNavigation: homeWindow.current().kind !== "computer" });
