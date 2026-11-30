@@ -32,7 +32,7 @@ En macOS cerrar la última ventana no cierra la app (`window-all-closed.mjs`: en
 
 - Nuevo `openBotInicio.reabrir()`: si la ventana principal está viva se muestra y se enfoca (la restaura si estaba minimizada); si no, llama a `crear()` (`createWindow({ deferNavigation: true })`, dependencia nueva) y a `navegar(origen())`: capa de carga y dirección guardada o por defecto. Solo cuenta la ventana principal.
 - `main.mjs`: `openWindowForLink = () => void openBotInicio.reabrir()`; `activate` llama a `openWindowForLink()`; `revealForLink` (segunda instancia, enlaces) pasa por ahí en vez de `activateExistingWindow(appWindows())`. Ya no se llama a `showHome()` ahí.
-- Se hizo un parche nuevo y no se amplió el 06 porque el 06 ya está publicado como 0.1.2 (la 0.1.3 es otro arreglo con otra causa), y así cada parche cuenta una cosa.
+- Se hizo un parche nuevo y no se amplió el 06 para que cada parche cuente una cosa. El 06 no se había publicado: los dos salen juntos en la 0.1.2.
 
 ## Pruebas
 
@@ -53,4 +53,4 @@ Suite: `node --test "openbot-mac/test/*.test.mjs"`: **110 pruebas, 110 pasan, 0 
 
 ## Sin verificar (necesita el Mac)
 
-- Criterio 32: con el `.dmg` 0.1.3, cerrar con el botón rojo o Cmd+W y abrir desde el Dock o Aplicaciones, y tras Cmd+Q. El `activate` real de macOS, y qué ventanas ocultas hay en esa app, no se han visto.
+- Criterio 32: con el `.dmg` 0.1.2 (el mismo que lleva el parche 06), cerrar con el botón rojo o Cmd+W y abrir desde el Dock o Aplicaciones, y tras Cmd+Q. El `activate` real de macOS, y qué ventanas ocultas hay en esa app, no se han visto.

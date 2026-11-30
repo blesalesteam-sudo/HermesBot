@@ -60,6 +60,6 @@ El blanco medido en el box es corto (~0,3 s) porque la red es rápida; en el Mac
 
 ## Lo que no se ha verificado
 
-- En un Mac real: GPU, el ancho de banda de Dani, el comportamiento del `WebContentsView` con pantalla completa y varios monitores. Queda el criterio 30 de la spec.
+- En un Mac real: GPU, el ancho de banda de Dani, el comportamiento del `WebContentsView` con pantalla completa y varios monitores. Queda el criterio 30 de la spec. Este parche no sale solo: va en la 0.1.2 junto con el 07 (reabrir desde el Dock).
 - Que la capa tape un `window.open` hijo o paneles de la base (no se usan en OpenBot).
 - La lentitud en sí de la web (assets sin comprimir, 3 CSS bloqueantes sin caché): es de `hermesbot-next`, que esta ronda no toca. Se anota para la fase de mejora.
