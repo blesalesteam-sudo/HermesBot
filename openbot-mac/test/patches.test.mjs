@@ -1,4 +1,4 @@
-// Criterio 2: los cinco parches aplican limpios (--fuzz=0, sin .rej ni .orig, sin desfase) sobre el commit fijado.
+// Criterio 2: los seis parches aplican limpios (--fuzz=0, sin .rej ni .orig, sin desfase) sobre el commit fijado.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -9,13 +9,13 @@ import { PARCHES } from "../scripts/lib.mjs";
 import { aplicarParches } from "../scripts/parchear.mjs";
 import { copiaDelLimpio, leer } from "./ayuda.mjs";
 
-const esperados = ["01-identidad.patch", "02-sin-actualizador.patch", "03-abrir-openbot.patch", "04-mac-dmg.patch", "05-arranque-rapido.patch"];
+const esperados = ["01-identidad.patch", "02-sin-actualizador.patch", "03-abrir-openbot.patch", "04-mac-dmg.patch", "05-arranque-rapido.patch", "06-pantalla-de-carga-hasta-pintar.patch"];
 const copia = async () => {
   const base = mkdtempSync(path.join(tmpdir(), "openbot-patches-"));
   return { base, arbol: await copiaDelLimpio(path.join(base, "omb")) };
 };
 
-test("hay exactamente los cinco parches de la spec, en orden", () => {
+test("hay exactamente los seis parches de la spec, en orden", () => {
   assert.deepEqual(readdirSync(PARCHES).filter((n) => n.endsWith(".patch")).sort(), esperados);
 });
 
@@ -23,7 +23,7 @@ test("`patch` está instalado", () => {
   assert.equal(spawnSync("patch", ["--version"]).status, 0);
 });
 
-test("los cinco aplican en orden, con código 0, sin .rej ni .orig", async () => {
+test("los seis aplican en orden, con código 0, sin .rej ni .orig", async () => {
   const { base, arbol } = await copia();
   try {
     assert.deepEqual(aplicarParches(arbol), esperados);

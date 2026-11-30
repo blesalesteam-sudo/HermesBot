@@ -11,7 +11,7 @@ import { arbolParcheado, leer } from "./ayuda.mjs";
 const arbol = await arbolParcheado();
 const cargar = (f) => import(pathToFileURL(path.join(arbol, "electron", f)).href);
 const { URL_POR_DEFECTO } = await cargar("openbot-config.mjs");
-const { ARCHIVO, ESPERA_MS, direccionInicial, direccionPorDefecto } = await cargar("openbot-inicio.mjs");
+const { ARCHIVO, ESPERA_MS, PINTADA, SONDEO_MS, direccionInicial, direccionPorDefecto } = await cargar("openbot-inicio.mjs");
 const { windowBackground } = await cargar("window-chrome.mjs");
 const carpeta = () => mkdtempSync(path.join(tmpdir(), "openbot-carga-"));
 const conCarpeta = (fn) => { const d = carpeta(); try { return fn(d); } finally { rmSync(d, { recursive: true, force: true }); } };
@@ -93,4 +93,37 @@ test("la pantalla de dirección solo sale con «Cambiar servidor…»: el arranq
   assert.match(main, /onChangeServer: \(\) => openBotInicio\.change\(\)/);
   assert.match(main, /if \(openBotInicio\.fallo\(validatedURL, errorCode, errorDescription\)\) return;/, "el fallo de carga lo atiende el aviso, no la ventana de la base");
   assert.match(leer(arbol, "electron", "menu.mjs"), /label: "Cambiar servidor…"/);
+});
+
+test("parche 06: la pantalla de carga es una capa encima de la ventana y se quita cuando la web pinta (no al llegar el HTML)", () => {
+  const inicio = leer(arbol, "electron", "openbot-inicio.mjs");
+  assert.match(inicio, /new WebContentsView\(/, "la capa es un WebContentsView");
+  assert.match(inicio, /win\.contentView\.addChildView\(vista\)/);
+  assert.match(inicio, /removeChildView\(c\.vista\)/);
+  assert.match(inicio, /vista\.setBackgroundColor\(fondo\(\)\)/, "con el fondo de la web");
+  assert.match(inicio, /executeJavaScript\(PINTADA/, "se mira si la web ha pintado");
+  assert.doesNotMatch(inicio, /win\.loadFile\(CARGANDO/, "la web ya no se carga detrás de un loadFile en el mismo webContents");
+  assert.ok(SONDEO_MS <= 250, String(SONDEO_MS));
+});
+
+test("parche 06: la expresión PINTADA se cumple con texto o con imagen/icono/campo en #root, y no con un #root vacío", async () => {
+  const evaluar = (body) => new Function("document", "requestAnimationFrame", `return ${PINTADA}`)({ body }, (f) => setTimeout(f, 0));
+  const cuerpo = (texto, hallado) => ({ innerText: texto, querySelector: () => hallado });
+  assert.equal(await evaluar(null), false, "sin body");
+  assert.equal(await evaluar(cuerpo("", null)), false, "#root vacío");
+  assert.equal(await evaluar(cuerpo("  \n ", null)), false, "solo espacios");
+  assert.equal(await evaluar(cuerpo("OpenBot", null)), true, "texto");
+  assert.equal(await evaluar(cuerpo("", {})), true, "imagen, icono o campo");
+  assert.match(PINTADA, /#root img, #root svg, #root input/);
+});
+
+test("parche 06: la caché HTTP no se borra al actualizar, two-places no pregunta a nadie y nada navega al servidor local", () => {
+  const main = leer(arbol, "electron", "main.mjs");
+  assert.doesNotMatch(main, /evictStartupCacheOnce\(\{/, "no se llama a evictStartupCacheOnce");
+  assert.doesNotMatch(main, /clearCache\(\)/);
+  assert.match(main, /lastRead: jsonFile\(path\.join\(app\.getPath\("userData"\), "two-places-read\.json"\)\), account: \(\) => null,/);
+  assert.match(main, /return activeRemote\(environmentsState\)\?\.origin \?\? openBotInicio\.origen\(\);/, "con activeId «local» activeOrigin() es OpenBot");
+  assert.doesNotMatch(main, /\?\? rendererOrigin\(\);\n\}/);
+  assert.match(main, /new URL\(url\)\.origin === rendererOrigin\(\)\) \{ openBotInicio\.abrirWeb\(\)/, "navigateMainWindow no va al servidor local");
+  assert.match(main, /openBotInicio\.abrirWeb\(remote\?\.origin\)/, "una ventana nueva también pasa por la pantalla de carga");
 });

@@ -64,6 +64,22 @@ async function servidorFalso({ retardo = 0 } = {}) {
   return { origin: `http://127.0.0.1:${port}`, port, visitas, rutas, cerrar: () => new Promise((r) => { servidor.close(r); servidor.closeAllConnections(); }) };
 }
 
+/** Servidor falso como el de verdad: el HTML es solo `<div id="root">` vacío y un JS que tarda `jsMs` en llegar y pinta. */
+async function servidorVacio({ jsMs = 3_000, estado = 200 } = {}) {
+  const rutas = [];
+  const servidor = createServer((req, res) => {
+    rutas.push({ url: req.url, t: Date.now() });
+    if (req.url === "/") {
+      res.writeHead(estado, { "content-type": "text/html; charset=utf-8" });
+      return res.end(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>OpenBot</title></head><body><div id="root"></div><script src="/app.js"></script></body></html>`);
+    }
+    if (req.url === "/app.js") return setTimeout(() => { res.writeHead(200, { "content-type": "text/javascript" }); res.end('document.getElementById("root").innerHTML = "<h1 style=\\"font:48px sans-serif\\">OpenBot falso ya pinta</h1>"'); }, jsMs);
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => servidor.listen(0, "127.0.0.1", r));
+  return { origin: `http://127.0.0.1:${servidor.address().port}`, rutas, cerrar: () => new Promise((r) => { servidor.close(r); servidor.closeAllConnections(); }) };
+}
+
 /** Sockets TCP en escucha de los procesos de Electron (no de Xvfb) colgados de `raiz`. */
 function escuchaDeElectron(raiz) {
   const pids = readdirSync("/proc").filter((n) => /^\d+$/.test(n)).map(Number);
@@ -158,6 +174,44 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
     } finally { await lento.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
   });
 
+  await t.test("la pantalla de carga se queda hasta que la web pinta: ningún fotograma en blanco entre la carga y la web (HTML vacío y JS que tarda 3 s)", async () => {
+    const vacio = await servidorVacio({ jsMs: 3_000 });
+    const app = lanzar({ arbol, userData: dato("ud-vacio-spa"), home: casa(), porDefecto: vacio.origin, env: { OPENBOT_HUMO_FOTOGRAMAS: "1" } });
+    try {
+      await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html$/.test(e.url), "la pantalla de carga");
+      const html = vacio.rutas.find((r) => r.url === "/");
+      const quitada = await app.esperar((e) => e.ev === "destruida" && e.t >= html.t, "que se quite la capa de carga", 20_000);
+      await dormir(1_000);
+      const js = vacio.rutas.find((r) => r.url === "/app.js");
+      assert.ok(js, "la web pidió su JS");
+      const fotogramas = app.eventos.filter((e) => e.ev === "fotograma");
+      const primero = fotogramas.findIndex((e) => e.distintos > 50);
+      assert.ok(primero >= 0, `se vio la pantalla de carga (${fotogramas.length} fotogramas)`);
+      const despues = fotogramas.slice(primero);
+      const blancos = despues.filter((e) => e.distintos <= 50);
+      assert.deepEqual(blancos, [], `fotogramas en blanco tras la primera pantalla: ${blancos.length} de ${despues.length}`);
+      assert.ok(despues.length > 30, `se midió durante todo el tiempo: ${despues.length} fotogramas`);
+      // La capa sigue ahí mientras la web no pinta: se quita después de que llegue el JS (3 s), no al llegar el HTML.
+      assert.ok(quitada.t - html.t > 2_000, `la capa se quedó puesta tras el HTML: ${quitada.t - html.t} ms`);
+      assert.ok(quitada.t - html.t < 6_000, `y se quita al pintar la web: ${quitada.t - html.t} ms`);
+      console.log(`    fotogramas: ${despues.length}, en blanco: ${blancos.length}, capa quitada ${quitada.t - html.t} ms tras el HTML`);
+    } finally { await vacio.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
+  });
+
+  await t.test("si la web contesta con un 503, la capa pasa a «No se puede conectar con OpenBot» y se queda", async () => {
+    const roto = await servidorVacio({ estado: 503 });
+    const app = lanzar({ arbol, userData: dato("ud-503"), home: casa(), porDefecto: roto.origin, env: { OPENBOT_HUMO_FOTOGRAMAS: "1" } });
+    try {
+      await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html#error/.test(e.url), "el aviso de error");
+      const visto = await app.esperar((e) => e.ev === "texto" && /#error/.test(e.href), "el texto del aviso");
+      assert.match(visto.texto, /No se puede conectar con OpenBot/);
+      await dormir(1_200);
+      assert.equal(app.eventos.some((e) => e.ev === "destruida" && /openbot-cargando/.test(e.url)), false, "el aviso no se quita solo");
+      const fin = app.eventos.filter((e) => e.ev === "fotograma").slice(-5);
+      assert.ok(fin.length > 0 && fin.every((e) => e.distintos > 50), "el aviso se ve en pantalla");
+    } finally { await roto.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
+  });
+
   await t.test("empaquetada, con el llavero esperando la contraseña (o denegado) y un servidor lento: la pantalla de carga sale en menos de 2 s y no se toca el llavero", async () => {
     for (const llavero of ["colgado", "denegado"]) {
       const lento = await servidorFalso({ retardo: 5_000 });
@@ -194,7 +248,7 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
       await dormir(1_500);
       assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 1, "el enlace no abre otra ventana");
       assert.equal(app.eventos.filter((e) => e.ev === "externo").length, 1);
-      assert.deepEqual([...new Set(app.eventos.filter((e) => e.ev === "cargada").map((e) => e.url.replace(/^file:.*\//, "")))], ["openbot-cargando.html", `${servidor.origin}/`], "solo la pantalla de carga y la página del servidor");
+      assert.deepEqual([...new Set(app.eventos.filter((e) => e.ev === "cargada").map((e) => e.url.replace(/^file:.*\//, "")))].sort(), ["openbot-cargando.html", `${servidor.origin}/`].sort(), "solo la pantalla de carga y la página del servidor");
       assert.deepEqual(escuchaDeElectron(app.hijo.pid).escuchando, [], "ni puertos propios");
       assert.equal(existsSync(path.join(home, ".openmausbot")), false);
       assert.equal(servidor.visitas[0].cookie, null, "primera visita sin cookie");
@@ -232,8 +286,10 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
       assert.equal(JSON.parse(readFileSync(path.join(d, ARCHIVO_SERVIDOR), "utf8")).origin, origin, "la dirección se conserva");
       const antes = app.eventos.length;
       app.clic("reintentar");
-      await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html$/.test(e.url) && app.eventos.indexOf(e) >= antes, "la pantalla de carga otra vez tras Reintentar");
-      await app.esperar((e) => e.ev === "cargada" && /#error/.test(e.url) && app.eventos.indexOf(e) >= antes, "el aviso de error otra vez (sigue caído)");
+      // Con el servidor caído el rechazo es instantáneo: la pantalla de carga puede no llegar a verse y el aviso vuelve enseguida.
+      await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html/.test(e.url) && app.eventos.indexOf(e) >= antes, "la capa de carga otra vez tras Reintentar");
+      await app.esperar((e) => e.ev === "cargada" && /^http:/.test(e.url) && app.eventos.indexOf(e) >= antes, "otro intento de abrir la web tras Reintentar");
+      await app.esperar((e) => e.ev === "texto" && /#error/.test(e.href) && /No se puede conectar/.test(e.texto) && app.eventos.indexOf(e) >= antes, "el aviso de error otra vez (sigue caído)");
       app.clic("cambiar");
       const cambiar = await app.esperar((e) => e.ev === "cargada" && /openbot-inicio\.html$/.test(e.url), "la pantalla «Cambiar servidor»");
       assert.match((await app.esperar((e) => e.ev === "texto" && /openbot-inicio\.html$/.test(e.href), "el texto de Cambiar servidor")).texto, /Cambiar servidor/);

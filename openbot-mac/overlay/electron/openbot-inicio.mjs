@@ -1,6 +1,8 @@
 // OpenBot (Mac): la ventana abre el servidor de Railway sin preguntar (la dirección guardada, o la de openbot-config.mjs).
-// Mientras carga enseña una pantalla local con el logo (openbot-cargando.html); si falla, un aviso con «Reintentar» y
-// «Cambiar servidor…». Solo ese menú pide una dirección: se comprueba con el mismo código de la base (server-probe) y se guarda.
+// Mientras carga enseña una pantalla local con el logo (openbot-cargando.html) en una capa (WebContentsView) POR ENCIMA de la
+// ventana principal, que carga la web remota por debajo; la capa se quita cuando la web ha pintado contenido de verdad (si no,
+// al llegar la cabecera del HTML remoto Chromium tira la pantalla de carga y la ventana queda en blanco hasta que pinta la web).
+// Si falla, la capa enseña un aviso con «Reintentar» y «Cambiar servidor…». Solo ese menú pide una dirección: se comprueba con el mismo código de la base (server-probe) y se guarda.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +16,12 @@ export const CARGANDO = path.join(AQUI, "openbot-cargando.html");
 /** Lo que se espera a que el servidor conteste antes de dar el aviso de error. */
 export const ESPERA_MS = 25_000;
 export const ACCION = "openbot-accion://";
+/** Cada cuánto se mira si la web ya ha pintado. */
+export const SONDEO_MS = 150;
+/** Se ejecuta en la web: hay contenido visible (texto o imagen/icono/campo dentro de #root) y ya ha habido dos fotogramas. */
+export const PINTADA = `(() => { const b = document.body; if (!b) return false;
+  if (!(b.innerText.trim().length > 0 || b.querySelector("#root img, #root svg, #root input, #root canvas, #root video"))) return false;
+  return new Promise((listo) => { const t = setTimeout(() => listo(true), 300); requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(t); listo(true); })); }); })()`;
 /** La dirección que se abre sin guardada. OPENBOT_URL_POR_DEFECTO solo existe para las pruebas con un servidor falso. */
 export const direccionPorDefecto = (env = process.env) => env.OPENBOT_URL_POR_DEFECTO || URL_POR_DEFECTO;
 /** Lo que abre la ventana: la dirección guardada manda; si no hay, la de siempre. */
@@ -76,10 +84,45 @@ export async function comprobarYGuardar({ texto, fetch: fetchImpl, dir, probe = 
  * @param {{ app, BrowserWindow, ipcMain, session, dir: () => string, icon: string, ventana: () => (import("electron").BrowserWindow | null), abrir: (origin: string, nombre: string) => void, esperaMs?: number, log?: (line: string) => void }} deps
  *   `abrir` guarda el servidor en la base y deja creada la ventana principal SIN navegar; la carga la hace este archivo.
  */
-export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, ventana: principal, abrir, esperaMs = ESPERA_MS, log = () => {} }) {
+export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, ventana: principal, WebContentsView, fondo = () => "#fcfcfc", abrir, esperaMs = ESPERA_MS, log = () => {} }) {
   const fetchImpl = (...args) => session.defaultSession.fetch(...args);
-  let ventana = null, destino = null, turno = 0, temporizador = null, abierto = false;
+  let ventana = null, destino = null, turno = 0, temporizador = null, sondeo = null, abierto = false, capa = null;
   const enlazadas = new WeakSet();
+
+  /** Quita la capa de carga de la ventana principal (la web ya pinta, o la ventana se cierra). */
+  const quitarCapa = () => {
+    clearInterval(sondeo); sondeo = null;
+    const c = capa; capa = null;
+    if (!c) return;
+    for (const e of c.eventos) c.win.removeListener(e, c.ajustar);
+    try { if (!c.win.isDestroyed()) c.win.contentView.removeChildView(c.vista); } catch {}
+    try { c.vista.webContents.close(); } catch {}
+  };
+  /** Pone (o reutiliza) la capa de carga sobre `win`, del tamaño de su contenido, y le carga la pantalla de carga o de error. */
+  const cubrir = (win, hash = "") => {
+    if (capa && capa.win !== win) quitarCapa();
+    if (!capa) {
+      const vista = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+      vista.setBackgroundColor(fondo());
+      const ajustar = () => { if (win.isDestroyed()) return; const [width, height] = win.getContentSize(); vista.setBounds({ x: 0, y: 0, width, height }); };
+      const eventos = ["resize", "enter-full-screen", "leave-full-screen"];
+      for (const e of eventos) win.on(e, ajustar);
+      ajustar(); win.contentView.addChildView(vista);
+      capa = { win, vista, ajustar, eventos };
+      const wc = vista.webContents;
+      wc.setWindowOpenHandler(() => ({ action: "deny" }));
+      // Los botones de la pantalla de carga piden su acción navegando a openbot-accion://…; aquí se atienden y no se va a ningún sitio.
+      wc.on("will-navigate", (evento, url) => {
+        evento.preventDefault();
+        if (!url.startsWith(ACCION)) return;
+        const accion = url.slice(ACCION.length).replace(/\/$/, "");
+        if (accion === "reintentar" && destino) navegar(destino);
+        else if (accion === "cambiar") mostrar();
+      });
+      win.once("closed", () => { if (capa?.win === win) quitarCapa(); });
+    }
+    void capa.vista.webContents.loadFile(CARGANDO, hash ? { hash } : undefined).catch(() => {});
+  };
 
   const mostrar = () => {
     if (ventana && !ventana.isDestroyed()) { ventana.webContents.send("openbot:modo"); ventana.show(); ventana.focus(); return; }
@@ -100,42 +143,48 @@ export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir,
     if (enlazadas.has(win)) return;
     enlazadas.add(win);
     const wc = win.webContents;
-    wc.on("will-navigate", (evento, url) => {
-      if (!url.startsWith(ACCION)) return;
-      evento.preventDefault();
-      const accion = url.slice(ACCION.length).replace(/\/$/, "");
-      if (accion === "reintentar" && destino) navegar(destino);
-      else if (accion === "cambiar") mostrar();
-    });
-    // El servidor contestó: ya no hace falta esperar. Un 5xx (Railway despertando, servicio caído) también es un fallo.
+    // El servidor contestó: se mira cada poco si la web ya pinta. Un 5xx (Railway despertando, servicio caído) es un fallo.
     wc.on("did-navigate", (_evento, url, codigo) => {
       if (abierto || !mismoOrigen(url)) return;
       if (codigo >= 500) return error(win);
-      abierto = true; clearTimeout(temporizador);
+      sondear(win);
     });
-    win.on("closed", () => clearTimeout(temporizador));
+    win.on("closed", () => { clearTimeout(temporizador); clearInterval(sondeo); });
   };
 
+  /** Mira cada SONDEO_MS si la web tiene contenido visible; cuando lo tiene, quita la capa de carga y para el tope de espera. */
+  function sondear(win) {
+    clearInterval(sondeo);
+    const mio = turno; let ocupado = false;
+    sondeo = setInterval(async () => {
+      if (mio !== turno || win.isDestroyed()) return clearInterval(sondeo);
+      if (ocupado) return;
+      ocupado = true;
+      const pintada = await win.webContents.executeJavaScript(PINTADA, true).catch(() => false);
+      ocupado = false;
+      if (!pintada || mio !== turno || win.isDestroyed()) return;
+      abierto = true; clearTimeout(temporizador); quitarCapa();
+    }, SONDEO_MS);
+  }
+
   function error(win) {
-    turno++; clearTimeout(temporizador); abierto = false;
+    turno++; clearTimeout(temporizador); clearInterval(sondeo); abierto = false;
     if (win.isDestroyed()) return;
     let sitio = ""; try { sitio = new URL(destino).host; } catch {}
     log(`inicio: ${sitio} no contesta`);
-    void win.loadFile(CARGANDO, { hash: `error=1&sitio=${encodeURIComponent(sitio)}` });
+    cubrir(win, `error=1&sitio=${encodeURIComponent(sitio)}`);
   }
 
-  /** Pantalla de carga local; cuando ya está puesta se pide la web (la ventana sigue enseñando la de carga hasta que contesta). */
+  /** Pone la pantalla de carga encima y pide la web por debajo; la capa se queda hasta que la web pinta (o hasta el tope: aviso de error). */
   function navegar(origin) {
     const win = principal();
     if (!win || win.isDestroyed()) return;
-    destino = origin; abierto = false; clearTimeout(temporizador);
+    destino = origin; abierto = false; clearTimeout(temporizador); clearInterval(sondeo);
     const mio = ++turno;
     enlazar(win);
-    void win.loadFile(CARGANDO).then(() => {
-      if (mio !== turno || win.isDestroyed()) return;
-      temporizador = setTimeout(() => { if (mio === turno && !abierto) error(win); }, esperaMs);
-      void win.loadURL(origin).catch(() => {});
-    }, () => {});
+    cubrir(win);
+    temporizador = setTimeout(() => { if (mio === turno && !abierto) error(win); }, esperaMs);
+    void win.loadURL(origin).catch(() => {});
   }
   const entrar = (origin, nombre) => { abrir(origin, nombre); navegar(origin); };
 
@@ -153,6 +202,10 @@ export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir,
   return {
     /** Al arrancar: abre la dirección guardada, o la de por defecto, sin preguntar. */
     start() { entrar(direccionInicial(dir()), "OpenBot"); },
+    /** La dirección de OpenBot que abre la ventana (nunca un servidor local). */
+    origen: () => destino ?? direccionInicial(dir()),
+    /** Abre la web (por defecto la de siempre) con la pantalla de carga encima: para cualquier ruta de la base que navegue la ventana. */
+    abrirWeb(origin) { navegar(origin ?? this.origen()); },
     /** `OpenBot > Cambiar servidor…` */
     change() { mostrar(); },
     /** Lo llama el did-fail-load de la base: si es la web que se está abriendo, enseña el aviso y la base no hace nada más. */

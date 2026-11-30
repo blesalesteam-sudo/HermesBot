@@ -35,15 +35,17 @@
 <script>
   // Los botones piden la acción navegando a openbot-accion://…; main la intercepta (openbot-inicio.mjs) y no sale nada de la ventana.
   const $ = (id) => document.getElementById(id);
-  const datos = new URLSearchParams(location.hash.slice(1));
-  if (datos.has("error")) {
-    const sitio = datos.get("sitio");
-    document.title = "OpenBot";
-    $("cargando").hidden = true;
-    $("acciones").hidden = false;
-    $("texto").textContent = "No se puede conectar con OpenBot" + (sitio ? " (" + sitio + ")" : "") + ". Mira que tengas conexión a internet y que el servidor esté encendido.";
-    $("reintentar").focus();
+  // La capa de carga se reutiliza: pasar a «error» es solo cambiar el #hash (navegación en la misma página), así que se pinta también al cambiar.
+  function pintar() {
+    const datos = new URLSearchParams(location.hash.slice(1));
+    const error = datos.has("error"), sitio = datos.get("sitio");
+    $("cargando").hidden = error;
+    $("acciones").hidden = !error;
+    $("texto").textContent = error ? "No se puede conectar con OpenBot" + (sitio ? " (" + sitio + ")" : "") + ". Mira que tengas conexión a internet y que el servidor esté encendido." : "Cargando OpenBot…";
+    if (error) $("reintentar").focus();
   }
+  pintar();
+  addEventListener("hashchange", pintar);
   $("reintentar").addEventListener("click", () => { location.href = "openbot-accion://reintentar"; });
   $("cambiar").addEventListener("click", () => { location.href = "openbot-accion://cambiar"; });
 </script>

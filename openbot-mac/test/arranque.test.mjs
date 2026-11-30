@@ -26,12 +26,12 @@ test("la ventana con la pantalla de carga se abre lo primero en whenReady, antes
 
 test("todo lo pesado del arranque va después de la ventana, o ya no está", () => {
   const inicio = cuerpo.indexOf("openBotInicio.start()");
-  for (const pesado of ["evictStartupCacheOnce(", "acquireDataDirLease(", "bootHeadStart.take(\"credentials\")", "createDesktopCompanionE2E("]) {
+  for (const pesado of ["acquireDataDirLease(", "bootHeadStart.take(\"credentials\")", "createDesktopCompanionE2E("]) {
     const n = cuerpo.indexOf(pesado);
     assert.ok(n > inicio, `${pesado} va después de la ventana`);
   }
   assert.doesNotMatch(cuerpo, /bootHeadStart\.start\(\)/, "no se adelanta ninguna lectura de credenciales");
-  assert.doesNotMatch(cuerpo, /await evictStartupCacheOnce/, "la caché por versión no frena el arranque");
+  assert.doesNotMatch(cuerpo, /evictStartupCacheOnce\(/, "la caché HTTP no se borra por versión (parche 06)");
   for (const fuera of ["ensurePhoneSecretIdentity()", "secureComposioConfig()", "secureWorkspaceConfig()", "companionE2E.start()", "organizationEntry.restore()", "deliverOrganizationEntry()", "cloudEntry.ready()", "teamLinks.ready()", "togetherBackground.start()", "startServerPackaged()"]) {
     assert.ok(!cuerpo.replace(/else if \(false\) \{[\s\S]*?\n  \}\n/, "").includes(fuera), `${fuera} ya no se llama en el arranque`);
   }
