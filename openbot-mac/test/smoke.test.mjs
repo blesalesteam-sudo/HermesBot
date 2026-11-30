@@ -183,7 +183,13 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
     const app = lanzar({ arbol, userData: dato("ud-vacio-spa"), home: casa(), porDefecto: vacio.origin, env: { OPENBOT_HUMO_FOTOGRAMAS: "1" } });
     try {
       await app.esperar((e) => e.ev === "cargada" && /openbot-cargando\.html$/.test(e.url), "la pantalla de carga");
-      const html = vacio.rutas.find((r) => r.url === "/");
+      // En el CI la petición de «/» llega un poco después de la pantalla de carga.
+      let html;
+      for (let i = 0; i < 200 && !html; i += 1) {
+        html = vacio.rutas.find((r) => r.url === "/");
+        if (!html) await dormir(50);
+      }
+      assert.ok(html, `el servidor no recibió «/». Rutas: ${JSON.stringify(vacio.rutas)}`);
       const quitada = await app.esperar((e) => e.ev === "destruida" && e.t >= html.t, "que se quite la capa de carga", 20_000);
       await dormir(1_000);
       const js = vacio.rutas.find((r) => r.url === "/app.js");
