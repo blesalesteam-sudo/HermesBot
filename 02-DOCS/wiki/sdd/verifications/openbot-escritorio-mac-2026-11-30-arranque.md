@@ -25,10 +25,10 @@ a) Al iniciar, la ventana en blanco; no se ve `openbot-cargando.html`. b) Muy le
 4. **Trabajo de la base que seguía vivo tras el parche `03` y no hace falta:** al abrir la web, `railChanged()` → `ownHome.refresh()` (vía `railList`, main.mjs 2610 → 2608) y `serverLending.offer(win)` en `did-finish-load` (2047) pedían `/api/auth/session` y `/.well-known/openmausbot/environment` al servidor remoto, tres rondas antes y justo después de la web, compitiendo con ella (y el servidor de Railway tiene peticiones al azar de unos 33 s de TTFB, medido por el orquestador). Además `companionE2E.start()`, `refreshSharedComputersAllowed` (`/api/config` local), `oneHome.kick()`, `homeWindow.refresh()` y `teamLinks`/`togetherBackground`. No hay `setInterval` en `main.mjs`: no había sondeo periódico, solo en el arranque y en cada navegación.
 5. **La lentitud**, por tanto, tiene tres partes: la espera del llavero (a), esas peticiones propias y el TTFB del servidor (fuera de la app). `evictStartupCacheOnce` borra la caché HTTP solo al cambiar de versión (aceptable una vez; ahora va en paralelo). `createWindow` ya nace con `show: true` y `backgroundColor` del tema en macOS (sin `waitsForSkinSync`, solo Windows); en macOS no se aplica `linuxSoftwareRendering`, no hay `appendSwitch` que desactive la GPU ni devtools abiertas. Esos puntos no eran la causa.
 
-## Arreglo: parche `05-arranque-rapido` (73 líneas cambiadas en `main.mjs` de las 150 permitidas)
+## Arreglo: parche `05-arranque-rapido` (71 líneas cambiadas en `main.mjs` de las 150 permitidas)
 
 - `environmentsState = environmentsStore.read(); openBotInicio.start();` es lo primero de `whenReady`, sin esperar a nada: la ventana (con `backgroundColor` del tema) y `openbot-cargando.html` salen antes de cualquier trabajo; luego el overlay navega a la web.
-- Llavero: `safeStorage` ya no se importa de Electron; lo sustituye un objeto que dice «no disponible» y falla al instante en cifrar/descifrar (todos los sitios 373-885 y 2717 quedan inertes, sin esperas ni reintentos). `bootHeadStart` da credenciales `{}` y no se adelanta (`bootHeadStart.start()` fuera). En macOS, `app.commandLine.appendSwitch("use-mock-keychain")` antes de `ready`, para que Chromium no pida la clave por las cookies. **Contrapartida:** la cookie de sesión se cifra en disco con una clave fija en vez de la del llavero; sigue siendo un archivo del usuario con permisos 0600 del perfil, y es lo que hacen Playwright y otros. **No verificable en Linux** (el interruptor es solo de macOS).
+- Llavero: `safeStorage` ya no se importa de Electron; lo sustituye un objeto que dice «no disponible» y falla al instante en cifrar/descifrar (todos los sitios 373-885 y 2717 quedan inertes, sin esperas ni reintentos). `bootHeadStart` da credenciales `{}` y no se adelanta (`bootHeadStart.start()` fuera). Sin `--use-mock-keychain` (se quitó: cifraría la cookie de sesión en disco con una clave fija, una rebaja de seguridad que no compensa; el aviso del llavero no era la causa de nada, y Dani ya lo resolvió). Las cookies siguen cifradas con el llavero de macOS: «OpenBot Safe Storage» sale una vez y se acepta con «Permitir siempre».
 - Fuera del arranque: `secureComposioConfig`, `secureWorkspaceConfig`, `ensurePhoneSecretIdentity`, `companionE2E.start()`, `refreshSharedComputersAllowed`/`sharingController`/`cloudSync.start`, `organizationEntry.restore`, `deliverOrganizationEntry`, `cloudEntry.ready`, `teamLinks.ready`, `togetherBackground.start`, `oneHome.kick`/`homeWindow.refresh`/`ownHome.kick`, `homeWindow.navigated`/`placesTogether.navigated`, `railChanged` (vacío) y `serverLending.offer`. Ya estaban quitados por el `03`: servidor local, CUA, nube (`ensureCloudAccount().start`), escritorio gestionado, protocolo `openmausbot`, `loginItem`.
 - `evictStartupCacheOnce` pasa de `await` a `void` con `.catch` (en paralelo, sin frenar la ventana ni los manejadores de sesión).
 - Se mantiene: URL por defecto, la guardada gana, `Cambiar servidor…`, error con «Reintentar», enlaces externos al navegador, sin actualizador ni analítica (todo cubierto por el humo anterior, en verde).
@@ -53,5 +53,17 @@ Tiempos desde el lanzamiento de `xvfb-run` (incluye ~0,5 s de Electron); en el h
 
 ## Sin verificar
 
-- Que en macOS no salga ningún aviso del llavero (depende de `use-mock-keychain` en Electron 43 y de la firma ad hoc): lo comprueba Dani con la 0.1.1 (criterio 26). Si todavía saliera, dínoslo: el siguiente paso sería no persistir cookies cifradas (sesión solo en memoria).
+- El aviso del llavero por las cookies en macOS (sale una vez; criterio 26): lo comprueba Dani con la 0.1.1.
 - El tiempo hasta la primera ventana en el Mac de Dani, y el TTFB de Railway (fuera de la app).
+
+## Lentitud en chats y menús: es del servidor, no de la app
+
+Mediciones del orquestador (2026-11-30), desde el box, que sale por un proxy; referencia: `backboard.railway.com` responde en ~0,10 s desde el mismo sitio.
+
+- Dani confirma que la web en el navegador va igual de lenta.
+- Con conexión reutilizada (HTTP/2): 40 peticiones seguidas a `/manifest.webmanifest`, media 0,29 s, máximo 0,58 s. Con conexión nueva: 0,50–0,79 s.
+- Parones esporádicos en conexiones nuevas: ~4 de ~85 peticiones tardaron 9 s (8,8 s solo en el TLS) o 33 s de TTFB (`/`, `/assets/index-*.js`, `/api/bots`).
+- Sin compresión: `/assets/styles-CQziCPfb.js` (1.215.990 bytes) y `/assets/styles-Bm8sDF07.css` (385.871 bytes) viajan sin gzip ni brotli (`edge.mjs` es un túnel TCP y el servidor no comprime). La caché está bien: assets con `max-age=31536000, immutable`; el HTML, `no-cache`.
+- Un solo servicio de Railway ejecuta OpenMausBot + Hermes + el oyente de WhatsApp (`start.sh`), sin región fijada en `railway.json`.
+
+Estos arreglos son del servidor y quedan fuera del alcance de la app de Mac (fase de mejora / `hermesbot-next`). No se ha tocado Railway desde aquí.

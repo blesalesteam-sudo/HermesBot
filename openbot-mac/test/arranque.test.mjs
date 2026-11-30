@@ -39,11 +39,10 @@ test("todo lo pesado del arranque va después de la ventana, o ya no está", () 
   assert.match(cuerpo, /if \(false\) \{\n    cloudAccountRestoring = true;/, "la nube sigue apagada en el arranque");
 });
 
-test("el llavero no se toca en el arranque: safeStorage de Electron ya no se importa y el modo sin llavero está activo", () => {
+test("la app no usa safeStorage propio ni espera al llavero: safeStorage de Electron ya no se importa", () => {
   const importElectron = main.split("\n")[0];
   assert.doesNotMatch(importElectron, /\bsafeStorage\b/, "no se importa safeStorage de electron");
-  assert.match(main, /if \(process\.platform === "darwin"\) app\.commandLine\.appendSwitch\("use-mock-keychain"\)/, "Chromium no usa el llavero para las cookies");
-  assert.ok(i('appendSwitch("use-mock-keychain")') < i("app.whenReady()"), "el modo se pone antes de whenReady");
+  assert.doesNotMatch(main, /use-mock-keychain/, "las cookies siguen cifradas con el llavero de macOS (sin clave fija)");
   assert.match(main, /bootHeadStart = createBootHeadStart\(\{ credentials: \(\) => \(\{\}\)/, "las credenciales del arranque son vacías, sin leer nada");
   assert.doesNotMatch(main, /launchRecord\.span\("keychain"/);
 });
