@@ -81,10 +81,10 @@ export async function comprobarYGuardar({ texto, fetch: fetchImpl, dir, probe = 
 }
 
 /**
- * @param {{ app, BrowserWindow, ipcMain, session, dir: () => string, icon: string, ventana: () => (import("electron").BrowserWindow | null), abrir: (origin: string, nombre: string) => void, esperaMs?: number, log?: (line: string) => void }} deps
+ * @param {{ app, BrowserWindow, ipcMain, session, dir: () => string, icon: string, ventana: () => (import("electron").BrowserWindow | null), abrir: (origin: string, nombre: string) => void, crear: () => void, esperaMs?: number, log?: (line: string) => void }} deps
  *   `abrir` guarda el servidor en la base y deja creada la ventana principal SIN navegar; la carga la hace este archivo.
  */
-export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, ventana: principal, WebContentsView, fondo = () => "#fcfcfc", abrir, esperaMs = ESPERA_MS, log = () => {} }) {
+export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir, icon, ventana: principal, crear, WebContentsView, fondo = () => "#fcfcfc", abrir, esperaMs = ESPERA_MS, log = () => {} }) {
   const fetchImpl = (...args) => session.defaultSession.fetch(...args);
   let ventana = null, destino = null, turno = 0, temporizador = null, sondeo = null, abierto = false, capa = null;
   const enlazadas = new WeakSet();
@@ -206,6 +206,23 @@ export function createOpenBotInicio({ app, BrowserWindow, ipcMain, session, dir,
     origen: () => destino ?? direccionInicial(dir()),
     /** Abre la web (por defecto la de siempre) con la pantalla de carga encima: para cualquier ruta de la base que navegue la ventana. */
     abrirWeb(origin) { navegar(origin ?? this.origen()); },
+    /**
+     * Dock / Aplicaciones (activate), segunda instancia y enlaces: si la ventana principal está viva se muestra y se enfoca (aunque esté
+     * oculta o minimizada); si se cerró, se crea otra y se abre OpenBot con la pantalla de carga encima. Cuenta SOLO la ventana principal:
+     * las auxiliares ocultas (paneles del navegador, «Cambiar servidor…») no impiden reabrir ni se enseñan por error.
+     */
+    reabrir() {
+      let win = principal();
+      if (!win || win.isDestroyed()) {
+        crear(); win = principal();
+        if (!win || win.isDestroyed()) return false;
+        navegar(this.origen());
+        return true;
+      }
+      if (win.isMinimized()) win.restore();
+      win.show(); win.focus();
+      return true;
+    },
     /** `OpenBot > Cambiar servidor…` */
     change() { mostrar(); },
     /** Lo llama el did-fail-load de la base: si es la web que se está abriendo, enseña el aviso y la base no hace nada más. */

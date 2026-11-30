@@ -14,6 +14,7 @@ import { arbolParcheado, leer } from "./ayuda.mjs";
 
 const AQUI = import.meta.dirname;
 const HOOK = path.join(AQUI, "fixtures", "hook-humo.cjs");
+const HOOK_MAC = path.join(AQUI, "fixtures", "hook-mac.cjs"); // hook-humo + macOS acotado (no se cierra al cerrar la última ventana; cerrar/activar/estado por stdin)
 const ARCHIVO_SERVIDOR = "openbot-servidor.json";
 
 let electron = null;
@@ -99,9 +100,9 @@ function escuchaDeElectron(raiz) {
 }
 
 /** Arranca la app y devuelve los eventos del hook. `salir()` cierra con gracia (así Chromium vuelca las cookies a disco). */
-function lanzar({ arbol, userData, home, porDefecto, env = {} }) {
+function lanzar({ arbol, userData, home, porDefecto, env = {}, hook = HOOK }) {
   const eventos = [], salida = [];
-  const hijo = spawn("xvfb-run", ["-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", electron, "--no-sandbox", "--disable-gpu", `--user-data-dir=${userData}`, "-r", HOOK, arbol],
+  const hijo = spawn("xvfb-run", ["-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", electron, "--no-sandbox", "--disable-gpu", `--user-data-dir=${userData}`, "-r", hook, arbol],
     { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache"), ...(porDefecto ? { OPENBOT_URL_POR_DEFECTO: porDefecto } : {}), ...env }, detached: true });
   let resto = "";
   hijo.stdout.on("data", (d) => {
@@ -134,6 +135,9 @@ function lanzar({ arbol, userData, home, porDefecto, env = {} }) {
     },
     matar,
     clic: (id) => hijo.stdin.write(`clic:${id}\n`),
+    orden: (o) => hijo.stdin.write(`${o}\n`),
+    /** Las ventanas que hay ahora, según el hook-mac. */
+    async ventanas() { const n = eventos.length; hijo.stdin.write("estado\n"); return (await this.esperar((e) => e.ev === "estado" && eventos.indexOf(e) >= n, "el estado de las ventanas", 10_000)).ventanas; },
   };
 }
 
@@ -306,5 +310,97 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
       await app.esperar((e) => e.ev === "cargada" && /#error/.test(e.url), "el aviso de la guardada");
       assert.equal(vivo.rutas.length, 0, "no se ha pedido nada a la de por defecto");
     } finally { await app.salir().catch((e) => { app.matar(); throw e; }); await vivo.cerrar(); }
+  });
+  // Reabrir desde el Dock / Aplicaciones tras cerrar la ventana (macOS no cierra la app al cerrar la última ventana y emite «activate»).
+  // hook-mac.cjs lo simula en Linux: bloquea app.quit() salvo la orden «salir» (Cmd+Q) y emite activate por stdin.
+  const principales = (ventanas) => ventanas.filter((w) => !w.aux && w.visible);
+  const esCarga = (e) => e.ev === "cargada" && /electron\/openbot-cargando\.html$/.test(e.url);
+  /** Tras `desde` eventos: se ve la capa de carga (con píxeles) y después la web. */
+  async function capaYWeb(app, desde, origin, que) {
+    const carga = await app.esperar((e) => esCarga(e) && app.eventos.indexOf(e) >= desde, `la capa de carga ${que}`);
+    const captura = await app.esperar((e) => e.ev === "captura" && /openbot-cargando\.html$/.test(e.url) && app.eventos.indexOf(e) >= desde, `una captura de la capa ${que}`);
+    assert.ok(captura.distintos > captura.total * 0.005, `se ve el logo y la rueda ${que}: ${captura.distintos}/${captura.total}`);
+    const web = await app.esperar((e) => e.ev === "cargada" && e.url.startsWith(origin) && app.eventos.indexOf(e) >= desde, `la web ${que}`);
+    assert.ok(app.eventos.indexOf(carga) < app.eventos.indexOf(web), `la capa sale antes que la web ${que}`);
+  }
+  const abierta = async (app, origin) => { await app.esperar((e) => e.ev === "cargada" && e.url.startsWith(origin), "la web la primera vez"); await dormir(2_500); };
+
+  for (const [nombre, aux] of [["cerrar la ventana y activar (Dock)", false], ["lo mismo con una ventana auxiliar OCULTA viva (parking de paneles, «Cambiar servidor…»)", true]]) {
+    await t.test(`reabrir: ${nombre} → una sola ventana principal visible, con la capa de carga y luego la web`, async () => {
+      const lento = await servidorFalso({ retardo: 1_200 });
+      const app = lanzar({ arbol, userData: dato(`ud-dock-${aux}`), home: casa(), porDefecto: lento.origin, hook: HOOK_MAC });
+      try {
+        await abierta(app, lento.origin);
+        assert.equal(principales(await app.ventanas()).length, 1);
+        if (aux) { app.orden("aux"); await dormir(300); }
+        app.orden("cerrar"); await dormir(1_000);
+        assert.deepEqual(principales(await app.ventanas()), [], "cerrada: no queda ventana visible");
+        const desde = app.eventos.length;
+        app.orden("activar");
+        await capaYWeb(app, desde, lento.origin, "tras activar");
+        const ventanas = await app.ventanas();
+        assert.equal(principales(ventanas).length, 1, `exactamente una ventana principal visible: ${JSON.stringify(ventanas)}`);
+        assert.equal(ventanas.filter((w) => w.aux && w.visible).length, 0, "la auxiliar oculta sigue oculta");
+        if (!aux) assert.equal(app.eventos.some((e) => e.ev === "quit-bloqueado"), true, "al cerrar la última ventana la app seguía viva (como en macOS)");
+        // Activar con la ventana ya abierta no crea otra.
+        const n = app.eventos.filter((e) => e.ev === "ventana").length;
+        app.orden("activar"); await dormir(1_500);
+        assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, n, "activar con la ventana abierta no abre otra");
+      } finally { await lento.cerrar(); await app.salir().catch((e) => { app.matar(); throw e; }); }
+    });
+  }
+
+  await t.test("reabrir: ventana principal oculta o minimizada + activar → se muestra la misma, sin crear otra", async () => {
+    const vivo = await servidorFalso();
+    const app = lanzar({ arbol, userData: dato("ud-dock-oculta"), home: casa(), porDefecto: vivo.origin, hook: HOOK_MAC });
+    try {
+      await abierta(app, vivo.origin);
+      const n = app.eventos.filter((e) => e.ev === "ventana").length;
+      app.orden("ocultar"); await dormir(500);
+      assert.equal(principales(await app.ventanas()).length, 0, "oculta");
+      app.orden("activar"); await dormir(1_000);
+      assert.equal(principales(await app.ventanas()).length, 1, "activar la muestra");
+      app.orden("minimizar"); await dormir(500);
+      app.orden("activar"); await dormir(1_000);
+      const v = await app.ventanas();
+      assert.equal(v.filter((w) => !w.aux && w.minimizada).length, 0, "ya no está minimizada");
+      assert.equal(principales(v).length, 1);
+      assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, n, "sigue siendo la misma ventana");
+    } finally { await vivo.cerrar(); await app.salir().catch((e) => { app.matar(); throw e; }); }
+  });
+
+  await t.test("reabrir: segunda instancia (abrir la app otra vez con la misma carpeta de datos) tras cerrar la ventana, con una auxiliar oculta", async () => {
+    const lento = await servidorFalso({ retardo: 1_200 });
+    const ud = dato("ud-segunda"), home = casa();
+    const app = lanzar({ arbol, userData: ud, home, porDefecto: lento.origin, hook: HOOK_MAC });
+    let otra = null;
+    try {
+      await abierta(app, lento.origin);
+      app.orden("aux"); await dormir(300); app.orden("cerrar"); await dormir(1_000);
+      assert.deepEqual(principales(await app.ventanas()), []);
+      const desde = app.eventos.length;
+      otra = spawn("xvfb-run", ["-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", electron, "--no-sandbox", "--disable-gpu", `--user-data-dir=${ud}`, arbol],
+        { stdio: "ignore", detached: true, env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), OPENBOT_URL_POR_DEFECTO: lento.origin, OPENBOT_HUMO_EMPAQUETADO: "1" } });
+      await capaYWeb(app, desde, lento.origin, "tras la segunda instancia");
+      const ventanas = await app.ventanas();
+      assert.equal(principales(ventanas).length, 1, `una sola ventana principal visible: ${JSON.stringify(ventanas)}`);
+      assert.equal(ventanas.filter((w) => w.aux && w.visible).length, 0, "la auxiliar no se enseña");
+    } finally { try { process.kill(-otra?.pid, "SIGKILL"); } catch {} await lento.cerrar(); await app.salir().catch((e) => { app.matar(); throw e; }); }
+  });
+
+  await t.test("reabrir: Cmd+Q y volver a abrir la app → sale la ventana con la capa de carga y luego la web", async () => {
+    const lento = await servidorFalso({ retardo: 1_200 });
+    const ud = dato("ud-cmdq"), home = casa();
+    const primera = lanzar({ arbol, userData: ud, home, porDefecto: lento.origin, hook: HOOK_MAC });
+    await abierta(primera, lento.origin);
+    primera.orden("cerrar"); await dormir(800);
+    const r = await primera.salir().catch((e) => { primera.matar(); throw e; });
+    assert.equal(r.codigo, 0, "Cmd+Q cierra del todo");
+    const segunda = lanzar({ arbol, userData: ud, home, porDefecto: lento.origin, hook: HOOK_MAC });
+    try {
+      await capaYWeb(segunda, 0, lento.origin, "tras volver a abrir");
+      await dormir(2_000);
+      assert.equal(principales(await segunda.ventanas()).length, 1);
+    } finally { await lento.cerrar(); await segunda.salir().catch((e) => { segunda.matar(); throw e; }); }
   });
 });

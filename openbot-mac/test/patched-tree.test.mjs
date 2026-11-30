@@ -92,7 +92,7 @@ test("sin autoactualizador: no hay app-update.yml en el árbol ni opciones que l
   assert.doesNotMatch(ymlSinComentarios, /app-update|generateUpdatesFilesForAllChannels|latest-mac/);
 });
 
-test("los parches cambian como mucho 150 líneas de electron/main.mjs (los seis juntos)", () => {
+test("los parches cambian como mucho 150 líneas de electron/main.mjs (los siete juntos)", () => {
   const stat = execFileSync("git", ["diff", "--numstat", "--", "electron/main.mjs"], { cwd: arbol, encoding: "utf8" }).trim().split("\t");
   const cambiadas = Number(stat[0]) + Number(stat[1]);
   assert.ok(cambiadas > 0, "main.mjs debería estar modificado");
