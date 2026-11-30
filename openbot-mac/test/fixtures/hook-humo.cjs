@@ -1,5 +1,15 @@
-const { app, shell, BrowserWindow } = require("electron");
-const out = (o) => process.stdout.write("@@" + JSON.stringify(o) + "\n");
+const electron = require("electron");
+const { app, shell, BrowserWindow } = electron;
+const out = (o) => process.stdout.write("@@" + JSON.stringify({ ...o, t: Date.now() }) + "\n");
+// OPENBOT_HUMO_EMPAQUETADO=1: la app cree que va empaquetada (como en el .dmg), para que corra el arranque de verdad.
+if (process.env.OPENBOT_HUMO_EMPAQUETADO === "1") Object.defineProperty(app, "isPackaged", { value: true, configurable: true });
+// OPENBOT_HUMO_LLAVERO=colgado|denegado: lo que hace el llavero del Mac (esperar la contraseña, o dar error al pulsar Denegar).
+// Cada llamada se anota: la app no debería hacer ninguna.
+if (process.env.OPENBOT_HUMO_LLAVERO) {
+  const modo = process.env.OPENBOT_HUMO_LLAVERO, real = electron.safeStorage;
+  const via = (nombre) => (...args) => { out({ ev: "llavero", nombre }); return modo === "colgado" ? new Promise(() => {}) : Promise.reject(new Error("denegado")); };
+  for (const k of Object.keys(real).concat(Object.getOwnPropertyNames(Object.getPrototypeOf(real) ?? {}))) if (/Async$|Available/.test(k)) try { real[k] = via(k); } catch {}
+}
 shell.openExternal = async (url) => { out({ ev: "externo", url }); };
 out({ ev: "hook", ud: app.getPath("userData") });
 app.on("browser-window-created", (_, w) => { out({ ev: "ventana" }); w.webContents.on("did-finish-load", () => {

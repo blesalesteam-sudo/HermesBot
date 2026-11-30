@@ -3,7 +3,7 @@ type: spec
 title: Spec — Ventana de OpenBot en el Mac
 description: Contrato implementable de la app de Mac de OpenBot (carcasa Electron de OpenMausBot con parches propios, abre el servidor de Railway, .dmg sin firma por GitHub Actions).
 tags: [sdd, spec]
-timestamp: 2026-11-30T12:00:00Z
+timestamp: 2026-11-30T18:00:00Z
 topic: sdd
 slug: openbot-escritorio-mac
 status: borrador
@@ -114,7 +114,7 @@ Qué hay en la carcasa (leído): `electron/` (≈ 3.100 líneas solo en `main.mj
 
 Lo que arranca por defecto y no queremos: un servidor local en `127.0.0.1`, la nube de OpenMausBot (`ensureCloudAccount`), el control del ordenador (CUA), el motor de navegador, túneles, el actualizador, el dictado Swift.
 
-Se aplican **cuatro parches** en `openbot-mac/patches/`, con `patch -p1 --batch --fuzz=0`, y archivos nuevos en `overlay/`:
+Se aplican **cinco parches** en `openbot-mac/patches/`, con `patch -p1 --batch --fuzz=0`, y archivos nuevos en `overlay/`:
 
 | Parche | Qué hace |
 |---|---|
@@ -122,8 +122,9 @@ Se aplican **cuatro parches** en `openbot-mac/patches/`, con `patch -p1 --batch 
 | `02-sin-actualizador` | Aprobada por Dani el 2026-11-29, opción A (quitarlo, no apuntarlo a nuestro repositorio). Quita `publish:` (queda `publish: null`; antes apuntaba a `milind-soni/OpenMausBot`) y por tanto `app-update.yml`; hace inocuos `startUpdater(...)` y el registro de sus IPC en `main.mjs`; retira `afterPack` y las `extraResources` de piezas que no empaquetamos. |
 | `03-abrir-openbot` | En el arranque empaquetado no inicia servidor local, ni CUA, ni la nube, ni el escritorio gestionado; abre la dirección guardada o, si no hay, la de por defecto (como entorno remoto activo de la base), pasando por la pantalla de carga de `overlay/`; el fallo de carga lo atiende ese aviso y no el de la base. Añade `OpenBot > Cambiar servidor…`. |
 | `04-mac-dmg` | `mac.target` solo `dmg`, `arch: universal`, sin `notarize` ni `hardenedRuntime`, con firma ad hoc (ver D4). |
+| `05-arranque-rapido` | Arreglo de la versión 0.1.1 (la 0.1.0 se quedaba en blanco y pedía la contraseña del llavero). La ventana con la pantalla de carga se crea lo primero de `app.whenReady()`, sin esperar a nada; el llavero no se toca (`safeStorage` se sustituye por un objeto que dice «no hay llavero» y, en macOS, `--use-mock-keychain` para que Chromium no pida «OpenBot Safe Storage» por las cookies); fuera del arranque lo que no hace falta para enseñar la web (credenciales, identidad del teléfono, companion, nube, ordenadores compartidos, sondeos de «casa» y de lugares); la caché por versión se limpia en paralelo y no frena nada. |
 
-Regla de tamaño, para que siga siendo «parches pequeños»: entre los cuatro, **como mucho 150 líneas cambiadas en `electron/main.mjs`**. Si el parche `03` no cabe en eso (la base está pensada para arrancar su servidor y puede estar entrelazada), se detiene la construcción, se anota en `decisions.md` y se vuelve a Dani con dos salidas: la entrada propia mínima (un `electron/openbot-main.mjs` nuevo que reutiliza `server-probe`, `server-address`, `desktop-notifications` y `window-state`, y `package.json#main` que apunta a él) o la alternativa más barata (Dock desde Safari). No se decide sola.
+Regla de tamaño, para que siga siendo «parches pequeños»: entre los cinco, **como mucho 150 líneas cambiadas en `electron/main.mjs`** (con el `05`: 73). Si el parche `03` no cabe en eso (la base está pensada para arrancar su servidor y puede estar entrelazada), se detiene la construcción, se anota en `decisions.md` y se vuelve a Dani con dos salidas: la entrada propia mínima (un `electron/openbot-main.mjs` nuevo que reutiliza `server-probe`, `server-address`, `desktop-notifications` y `window-state`, y `package.json#main` que apunta a él) o la alternativa más barata (Dock desde Safari). No se decide sola.
 
 ### D3. La dirección: por defecto, guardada, cambiable
 
@@ -165,7 +166,7 @@ Por orden de dónde se puede comprobar:
 **En Linux (sin Mac), automático, en el CI y a mano:**
 
 1. `node --test "openbot-mac/test/*.test.mjs"` pasa (detalle en «Tests»). Ojo: en Node 24 `node --test <carpeta>` no recorre la carpeta, la toma como un archivo y falla; hay que pasar el patrón de archivos entre comillas, como hace el workflow y `npm test` en `openbot-mac/`.
-2. Los cuatro parches se aplican **limpios** sobre el commit fijado (`--fuzz=0`, sin `.rej` ni `.orig`), y el árbol parcheado cumple las aserciones de la tabla de criterios.
+2. Los cinco parches se aplican **limpios** sobre el commit fijado (`--fuzz=0`, sin `.rej` ni `.orig`), y el árbol parcheado cumple las aserciones de la tabla de criterios.
 3. Una prueba de humo con Electron bajo `xvfb` contra un servidor falso con el descriptor de OpenBot: pantalla de carga antes de la web, dirección guardada, cookie persistente tras reiniciar, enlace externo desviado, y error con «Reintentar» si el servidor está caído.
 4. Se guarda la salida de todo en `02-DOCS/wiki/sdd/verifications/` al cerrar (ver «Verificación»).
 
@@ -192,8 +193,9 @@ Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfi
 | `icon.test.mjs` | El icono generado desde `gen-openbot-logo.mjs` es PNG de 1024×1024 y no es el de la base (`build/icon.icns` de OpenMausBot). |
 | `workflow.test.mjs` | `release-mac.yml`: solo `push` de tags `openbot-mac-v*` y `workflow_dispatch` con `version`; la versión sale del tag o de la entrada (se ejecuta el trozo de shell con tags buenos y malos); el tag ya existente no hace fallar el disparo por tag; sube el artifact y crea el release; `contents: write` y nada más; runner `macos-15`; patrón `X.Y.Z`; el bloque de firma está comentado y sin valores; la ficha dice los pasos de macOS en español. Pasa `actionlint` si está instalado en el CI. |
 | `base-tests.test.mjs` | En el árbol parcheado, pasan los tests de la propia base de lo que reutilizamos: `server-probe`, `server-address`, `saved-server`, `desktop-notifications` y `main-navigation` (`node --test` sobre sus `*.node-test.mjs`). |
+| `arranque.test.mjs` | Estática sobre el `main.mjs` parcheado: `openBotInicio.start()` es lo primero de `whenReady` (ningún `await`, ni `bootHeadStart`, ni credenciales, ni `safeStorage` antes); lo pesado va después o ya no está; `safeStorage` de Electron no se importa y el sustituto falla al instante; `use-mock-keychain` en macOS; sin sondeos al servidor. |
 | `alcance.test.mjs` | El parche `03` no deja entrar funciones que la web no tiene: sin barra lateral de lugares, sin atajo global de dictado, sin «abrir al iniciar sesión» y un solo elemento nuevo de menú, `Cambiar servidor…`. |
-| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la de por defecto (un servidor falso lento, fijado con `OPENBOT_URL_POR_DEFECTO`, solo para pruebas) y se ve la pantalla de carga, con píxeles que no son el fondo, antes de la web; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. El hook de prueba (`fixtures/hook-humo.cjs`, cargado con `-r`) sustituye `shell.openExternal` y cuenta ventanas; habla por stdout, sin abrir puerto de depuración. Con la dirección guardada caída sale «No se puede conectar con OpenBot» con «Reintentar» (que vuelve a la carga) y «Cambiar servidor…» (que abre su pantalla), sin borrar la dirección, y la guardada manda sobre la de por defecto. Se puede saltar (ver arriba). |
+| `smoke.test.mjs` | Con `xvfb-run` y el Electron de la base: sin dirección guardada abre la de por defecto (un servidor falso lento, fijado con `OPENBOT_URL_POR_DEFECTO`, solo para pruebas) y se ve la pantalla de carga, con píxeles que no son el fondo, antes de la web; con un servidor falso en `http://127.0.0.1:<puerto>` abre su página; la cookie `Max-Age` que ese servidor pone sigue ahí tras cerrar y volver a abrir con la misma carpeta de datos; un `window.open` a un dominio externo llama a `shell.openExternal` y no abre ventana; no se crea `~/.openmausbot` ni se escucha ningún puerto de la app. El hook de prueba (`fixtures/hook-humo.cjs`, cargado con `-r`) sustituye `shell.openExternal` y cuenta ventanas; habla por stdout, sin abrir puerto de depuración. Con la dirección guardada caída sale «No se puede conectar con OpenBot» con «Reintentar» (que vuelve a la carga) y «Cambiar servidor…» (que abre su pantalla), sin borrar la dirección, y la guardada manda sobre la de por defecto. Se puede saltar (ver arriba). Además, con `isPackaged` simulado y el llavero «esperando» o «denegado», un servidor que tarda 5 s: la pantalla de carga sale en menos de 2 s, no hay ninguna llamada al llavero y el servidor solo recibe `/`. |
 
 ## Comportamiento
 
@@ -207,7 +209,7 @@ Sin dependencias nuevas salvo lo mínimo: `node:test` (Node 24, como el Dockerfi
 Cada uno es sí o no. `[Linux]` se comprueba en la máquina de desarrollo o el CI; `[Mac]` solo con el `.dmg` real.
 
 1. **[Linux]** Given el commit fijado, When se descarga con el script, Then el `HEAD` es el `OMB_COMMIT` de `hermesbot-next/Dockerfile`.
-2. **[Linux]** Given el árbol limpio de ese commit, When se aplican los cuatro parches en orden con `--fuzz=0`, Then salen con código 0, sin `.rej` ni `.orig`.
+2. **[Linux]** Given el árbol limpio de ese commit, When se aplican los cinco parches en orden con `--fuzz=0`, Then salen con código 0, sin `.rej` ni `.orig`.
 3. **[Linux]** Given el árbol parcheado, When se lee `electron-builder.yml`, Then `appId` es `com.openbot.mac`, `productName` es `OpenBot`, no existen `publish` ni `protocols`, y el texto `milind-soni` no aparece.
 4. **[Linux]** Given el árbol parcheado, When se arranca, Then no se llama a `startUpdater` ni a ninguna descarga de actualización, y la configuración no genera `app-update.yml`.
 5. **[Mac]** Given el `.dmg` instalado en Aplicaciones, When se abre, Then el Dock y la barra de menús dicen OpenBot con el logo de OpenBot, y no hay nada de «OpenMausBot» en el nombre de la app ni en `Acerca de`.
@@ -227,6 +229,11 @@ Cada uno es sí o no. `[Linux]` se comprueba en la máquina de desarrollo o el C
 19. **[Linux]** Given el árbol parcheado y sin dirección guardada, When se arranca la app, Then abre `URL_POR_DEFECTO` sin abrir la pantalla de la dirección; y Given una dirección guardada, Then abre la guardada y no la de por defecto.
 20. **[Linux]** Given un servidor que tarda en contestar, When se arranca la app, Then se ve la pantalla de carga (logo, nombre, indicador, «Cargando OpenBot…», con el fondo de la web) antes de la web; y Given un servidor caído, Then se ve «No se puede conectar con OpenBot…» con «Reintentar» y «Cambiar servidor…», «Reintentar» vuelve a la carga y «Cambiar servidor…» abre la pantalla de la dirección.
 21. **[Mac]** Given el `.dmg` instalado y el servidor de Railway encendido, When se abre la app, Then no hay un parpadeo en blanco: se ve la pantalla de carga y después la web.
+22. **[Linux]** Given la app empaquetada (simulada) y un servidor que tarda 5 s en contestar, When se arranca, Then la ventana y `openbot-cargando.html` salen en menos de 2 s desde el arranque y se quedan puestas hasta que la web contesta; y en `main.mjs` parcheado `openBotInicio.start()` va antes de cualquier `await`, de `bootHeadStart` y de las credenciales.
+23. **[Linux]** Given el arranque, When corre, Then ningún código llama a `safeStorage` de Electron (no se importa; lo sustituye un objeto sin llavero) ni se lee ni se escribe `credentials` en el arranque, y en macOS Chromium lleva `--use-mock-keychain`.
+24. **[Linux]** Given `safeStorage` esperando una contraseña que nunca llega, o denegado, When se arranca, Then la app abre igual, la pantalla de carga sale en menos de 2 s y no se registra ni una llamada al llavero; y todo lo que pida el llavero falla al instante, sin esperas ni reintentos.
+25. **[Linux]** Given la web abierta, When pasan 30 s, Then el servidor solo ha recibido la petición de la web (`/`): la app no sondea `/api/auth/session` ni el descriptor por su cuenta.
+26. **[Mac]** Given el `.dmg` 0.1.1 instalado, When se abre por primera vez y las siguientes, Then no sale ningún aviso del llavero («OpenBot Safe Storage»), la pantalla de carga aparece al instante y después la web.
 
 ## Verificación
 
@@ -234,7 +241,7 @@ Hecha el 2026-11-29 en Linux y repetida el 2026-11-30 tras los cambios de URL po
 
 **El `.dmg` no se puede generar en Linux** (necesita `hdiutil` de macOS) y no se ha generado. Lo que sí se hizo: construir Electron para Linux sin empaquetar (`construir.mjs --solo-dir`, código 0, sin `app-update.yml`) y arrancarlo bajo `xvfb` contra un servidor falso.
 
-Suite del 2026-11-30: `node --test "openbot-mac/test/*.test.mjs"` → **90 pruebas, 89 pasan, 1 saltada** (`actionlint`, que no está instalado) en 34 s. En la primera ronda (2026-11-29) eran 71 de 71. Sin `actionlint` instalado, una se salta; con `OPENBOT_SALTAR_HUMO=1`, se salta además la de humo.
+Suite del 2026-11-30, tras el parche `05` (0.1.1): **97 pruebas, 97 pasan, 0 saltadas** (con `actionlint`) en 48 s; `spec gate` 5/5 y `doctor` sano. Antes de eso: `node --test "openbot-mac/test/*.test.mjs"` → **90 pruebas, 89 pasan, 1 saltada** (`actionlint`, que no está instalado) en 34 s. En la primera ronda (2026-11-29) eran 71 de 71. Sin `actionlint` instalado, una se salta; con `OPENBOT_SALTAR_HUMO=1`, se salta además la de humo.
 
 | # | Criterio | Estado | Evidencia |
 |---|---|---|---|
@@ -243,11 +250,12 @@ Suite del 2026-11-30: `node --test "openbot-mac/test/*.test.mjs"` → **90 prueb
 | 3 | [Linux] identidad, sin `publish`/`protocols`/`milind-soni` | Verificado | `patched-tree.test.mjs` |
 | 4 | [Linux] sin `startUpdater` ni `app-update.yml` | Verificado, con un límite | `patched-tree.test.mjs` y construcción `--dir`; no se espió el tráfico de red |
 | 14 | [Linux] workflow por tag o a mano, `X.Y.Z` del tag o de la entrada, artifact, firma comentada | Verificado la forma (sin `actionlint` en esta ronda); no se ha ejecutado en GitHub | `workflow.test.mjs`, que ejecuta el trozo de shell de la versión |
-| 16 | [Linux] la suite pasa y se guarda la salida | Verificado | 89 pasan, 1 saltada; registro del 2026-11-30 |
+| 16 | [Linux] la suite pasa y se guarda la salida | Verificado | 97 pasan, 0 saltadas (2026-11-30, 0.1.1); antes 89 pasan, 1 saltada; registro del 2026-11-30 |
 | 19 | [Linux] abre la de por defecto; la guardada manda | Verificado | `carga.test.mjs` y `smoke.test.mjs` |
 | 20 | [Linux] pantalla de carga antes de la web; error con «Reintentar» y «Cambiar servidor…» | Verificado bajo `xvfb` | `smoke.test.mjs` |
+| 22–25 | [Linux] pantalla de carga al instante, sin llavero, sin sondeos | Verificado (empaquetado simulado en el hook; la 0.1.0 no abría ventana con el llavero esperando) | `arranque.test.mjs`, `smoke.test.mjs`; registro `openbot-escritorio-mac-2026-11-30-arranque.md` |
 | 17 | [Linux] la rama no toca `hermesbot-next/`, `web/` ni Railway | Verificado solo el diff (vacío) | no se ha usado la web de Railway |
-| 5–13, 15, 18, 21 | [Mac] | **No verificados** | necesitan el `.dmg` en un Mac |
+| 5–13, 15, 18, 21, 26 | [Mac] | **No verificados** | necesitan el `.dmg` en un Mac |
 
 ## Lo que NO se puede verificar en Linux
 

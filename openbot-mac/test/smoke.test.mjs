@@ -83,10 +83,10 @@ function escuchaDeElectron(raiz) {
 }
 
 /** Arranca la app y devuelve los eventos del hook. `salir()` cierra con gracia (así Chromium vuelca las cookies a disco). */
-function lanzar({ arbol, userData, home, porDefecto }) {
+function lanzar({ arbol, userData, home, porDefecto, env = {} }) {
   const eventos = [], salida = [];
   const hijo = spawn("xvfb-run", ["-a", "-s", "-screen 0 1280x800x24 -nolisten tcp", electron, "--no-sandbox", "--disable-gpu", `--user-data-dir=${userData}`, "-r", HOOK, arbol],
-    { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache"), ...(porDefecto ? { OPENBOT_URL_POR_DEFECTO: porDefecto } : {}) }, detached: true });
+    { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, ".config"), XDG_CACHE_HOME: path.join(home, ".cache"), ...(porDefecto ? { OPENBOT_URL_POR_DEFECTO: porDefecto } : {}), ...env }, detached: true });
   let resto = "";
   hijo.stdout.on("data", (d) => {
     resto += d;
@@ -156,6 +156,26 @@ test(`humo con xvfb contra un servidor falso${motivoSalto ? ` (SALTADA: ${motivo
       assert.equal(existsSync(path.join(home, ".openmausbot")), false, "no se crea ~/.openmausbot");
       assert.equal(existsSync(path.join(userData, ARCHIVO_SERVIDOR)), false, "la de por defecto no se guarda como elegida");
     } finally { await lento.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
+  });
+
+  await t.test("empaquetada, con el llavero esperando la contraseña (o denegado) y un servidor lento: la pantalla de carga sale en menos de 2 s y no se toca el llavero", async () => {
+    for (const llavero of ["colgado", "denegado"]) {
+      const lento = await servidorFalso({ retardo: 5_000 });
+      const app = lanzar({ arbol, userData: dato(`ud-llavero-${llavero}`), home: casa(), porDefecto: lento.origin, env: { OPENBOT_HUMO_EMPAQUETADO: "1", OPENBOT_HUMO_LLAVERO: llavero } });
+      try {
+        const arranque = await app.esperar((e) => e.ev === "hook", "el arranque de la app");
+        const ventana = await app.esperar((e) => e.ev === "ventana", `la primera ventana (llavero ${llavero})`, 10_000);
+        const carga = await app.esperar((e) => e.ev === "cargada" && /electron\/openbot-cargando\.html$/.test(e.url), `la pantalla de carga (llavero ${llavero})`, 10_000);
+        console.log(`    [${llavero}] primera ventana ${ventana.t - arranque.t} ms, pantalla de carga ${carga.t - arranque.t} ms (servidor tarda 5000 ms)`);
+        assert.ok(carga.t - arranque.t < 2_000, `la pantalla de carga tarda ${carga.t - arranque.t} ms (máximo 2000)`);
+        assert.ok(!app.eventos.some((e) => e.ev === "cargada" && e.url.startsWith(lento.origin)), "sale antes de que conteste la web");
+        const web = await app.esperar((e) => e.ev === "cargada" && e.url.startsWith(lento.origin), "la web, tras sus 5 s", 20_000);
+        assert.ok(web.t - carga.t > 3_000, "la pantalla de carga se quedó puesta mientras el servidor tardaba");
+        assert.deepEqual(app.eventos.filter((e) => e.ev === "llavero"), [], "ni una llamada a safeStorage / llavero");
+        assert.equal(app.eventos.filter((e) => e.ev === "ventana").length, 1);
+        assert.ok(lento.rutas.every((r) => r === "/" || r === "/favicon.ico"), `solo pide la web: ${JSON.stringify(lento.rutas)}`);
+      } finally { await lento.cerrar(); const r = await app.salir().catch((e) => { app.matar(); throw e; }); assert.equal(r.codigo, 0); }
+    }
   });
 
   const userData = dato("ud-guardada");

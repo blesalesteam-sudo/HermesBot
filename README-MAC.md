@@ -36,6 +36,8 @@ De dos sitios, para que no dependa de uno:
 1. **Releases** del mismo repositorio (en la página principal, a la derecha): busca **OpenBot para el Mac 0.1.0** (etiqueta `openbot-mac-v0.1.0`). Dentro está `OpenBot-0.1.0-universal.dmg` y un archivo `.sha256` (una huella para comprobar la descarga; puedes ignorarlo). Esa es la dirección para compartir.
 2. **Artifact del run**: en **Actions**, abre la ejecución y baja `OpenBot-mac-0.1.0` desde «Artifacts», abajo. Es un `.zip` que lleva dentro el `.dmg`.
 
+**Si instalaste la 0.1.0**: tenía un fallo (pantalla en blanco y aviso del llavero «OpenBot Safe Storage»). Instala la **0.1.1** encima (tag `openbot-mac-v0.1.1`); ya no pide el llavero ni la contraseña del Mac, y si ves un cuadro de contraseña, pulsa **Denegar** y avísanos.
+
 Si no se puede hacer el universal, saca un `.dmg` por chip: `-arm64` para Mac con chip de Apple (M1 o posterior) y `-x64` para Mac con Intel. La ficha del release lo dice.
 
 ## 4. Instalar en el Mac (para Dani y para Ezequiel)

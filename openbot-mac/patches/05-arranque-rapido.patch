@@ -1,0 +1,142 @@
+--- a/electron/main.mjs
++++ b/electron/main.mjs
+@@ -1,4 +1,4 @@
+-import { launchRecord } from "./launch-record-main.mjs"; import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, Tray, WebContentsView, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, net, powerMonitor, powerSaveBlocker, safeStorage, screen, session, shell, systemPreferences, utilityProcess, nativeTheme } from "electron"; import { createBrowserPanes, fromAppWindow } from "./browser-pane-main.mjs";
++import { launchRecord } from "./launch-record-main.mjs"; import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, Tray, WebContentsView, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, net, powerMonitor, powerSaveBlocker, screen, session, shell, systemPreferences, utilityProcess, nativeTheme } from "electron"; import { createBrowserPanes, fromAppWindow } from "./browser-pane-main.mjs";
+ import { createRequire } from "node:module";
+ import { randomBytes, randomUUID } from "node:crypto";
+ import fs from "node:fs";
+@@ -181,6 +181,8 @@
+ // A launch with --disable-gpu (a desktop entry or a user workaround) renders on the CPU too.
+ const linuxSoftwareRendering = process.platform === "linux" && (linuxDisablesGpu() || app.commandLine.hasSwitch("disable-gpu"));
+ if (linuxSoftwareRendering) app.disableHardwareAcceleration();
++// OpenBot: ningún acceso al llavero ("OpenBot Safe Storage"). Chromium cifraría las cookies con él; este modo usa una clave fija y no pregunta nada.
++if (process.platform === "darwin") app.commandLine.appendSwitch("use-mock-keychain");
+ if (process.platform === "linux") { app.setDesktopName("com.openmausbot.app.desktop"); disableWaylandColorManager(app.commandLine); }
+ 
+ if (!app.requestSingleInstanceLock()) {
+@@ -289,7 +291,7 @@
+ const managedDesktopRelay = createManagedDesktopRelay();
+ const includedX = createDesktopIncludedX({ account: () => cloudAccount, server: () => serverProc, log: slog }), includedPages = createDesktopIncludedPages({ account: () => cloudAccount, server: () => serverProc, log: slog }), linkCommandsFact = createLinkCommandsFact({ server: () => (serverReady ? serverProc : null), log: slog }), phoneLinkFact = createPhoneLinkFact({ retired: () => companionTunnelRetired(secureCredentialState?.read() ?? secureCredentials), server: () => (serverReady ? serverProc : null), log: slog }), phonePushAccess = createPhonePushAccessSync({ server: () => (serverReady ? serverProc : null), credentials: () => secureCredentialState?.read() ?? secureCredentials, controlPlane: () => resolveCompanionControlPlaneURL({ isPackaged: app.isPackaged, environment: process.env }), log: slog });
+ const cloudPower = createCloudPowerGate({ power: () => cloudAccount?.power() ?? null, wanted: () => Boolean(cloudSync?.running() || computerSharing?.lendingToCloud()) }); const focusWakeFile = () => jsonFile(path.join(app.getPath("userData"), CLOUD_FOCUS_WAKE_FILE)), cloudFocusWake = createCloudFocusWake({ account: () => cloudAccount, pref: { read: () => focusWakeFile().read(), write: (value) => focusWakeFile().write(value) }, log: slog });
+-const utilityServerExits = new WeakMap(), systemProxy = createSystemProxyCache(), bootHeadStart = createBootHeadStart({ credentials: () => launchRecord.span("keychain", () => loadSecureCredentials()), proxy: () => systemProxy.refresh() }); launchRecord.mark("mainImported"); // A Mac app opened from Finder never gets the shell's proxy.
++const utilityServerExits = new WeakMap(), systemProxy = createSystemProxyCache(), bootHeadStart = createBootHeadStart({ credentials: () => ({}), proxy: () => systemProxy.refresh() }); launchRecord.mark("mainImported"); // A Mac app opened from Finder never gets the shell's proxy.
+ const UTILITY_SERVER_STOP_TIMEOUT_MS = 9_500; // the server's shutdown deadline (8 s, server/graceful-shutdown.ts) and its 1 s log flush
+ const trustedApprovalMode = createTrustedApprovalModeCoordinator({ randomId: randomUUID, t: (...args) => nativeT(...args) });
+ const desktopMutationToken = randomBytes(32).toString("base64url");
+@@ -366,6 +368,8 @@
+ const nativeText = createDesktopText(app), nativeT = nativeText.t; const createCloudAccountClient = options => cloudAccountClient({ ...options, t: nativeT });
+ /** True when the store could not be read, which is not the same as nothing saved. */
+ let credentialStoreUnavailable = false;
++// OpenBot: no hay credenciales locales; safeStorage no existe aquí. Todo lo que lo pida falla al instante, sin llavero ni esperas.
++const safeStorage = Object.freeze({ isAsyncEncryptionAvailable: async () => false, encryptStringAsync: async () => { throw new Error("sin llavero"); }, decryptStringAsync: async () => { throw new Error("sin llavero"); }, getSelectedStorageBackend: () => "basic_text" });
+ 
+ async function loadSecureCredentials() {
+   const result = await readSecureCredentials({
+@@ -2038,13 +2042,13 @@
+     });
+     void workspaceMenuAction(() => switchEnvironment(LOCAL_ID));
+   });
+-  win.webContents.on("did-navigate", (_event, url) => { homeWindow.navigated(url); placesTogether.navigated(homeOfUrl(url)); });
++  win.webContents.on("did-navigate", () => {});
+   // Not did-finish-load: Electron still reports the main frame as loading then.
+   win.webContents.on("did-stop-loading", () => {
+     deliverPackageInstall(win);
+     deliverChatLink(win); desktopNotifications.arrived(); placesTogether.arrived(); togetherBackground.settled();
+   });
+-  win.webContents.on("did-finish-load", () => void serverLending.offer(win));
++  
+ 
+   // Electron has no default context menu.
+   win.webContents.on("context-menu", (_event, params) => {
+@@ -2607,7 +2611,7 @@
+   args: () => [...desktopCompanionRendererArguments(rendererOrigin(), desktopRemoteAccess), ...(app.isPackaged && !desktopRemoteAccess ? ["--omb-company-desktop=1"] : []), `--omb-app-version=${app.getVersion()}`],
+   url: () => `${rendererOrigin()}${CHROME_RAIL_PATH}`, wanted: () => false && (serverReady || placeSwitch.target() !== null) && railList().length > 0 });
+ chromeRail.install(ipcMain);
+-function railChanged() { chromeRail.refresh(); rail.changed(); }
++function railChanged() {}
+ const accountPages = [() => (mainWindow && !mainWindow.isDestroyed() && senderIsLocal({ sender: mainWindow.webContents }) ? mainWindow.webContents : null), () => ({ send: channel => chromeRail.send(channel) })];
+ const accountRing = createDesktopRing({ allowed: () => app.isPackaged && !desktopRemoteAccess, active: cloudAccountStore, savedStore: () => createCloudAccountStore({ file: path.join(app.getPath("userData"), cloudTarget(process.env).saved), encryption: cloudEncryption }), stash: () => jsonFile(path.join(app.getPath("userData"), cloudTarget(process.env).places)), client: ensureCloudAccount, origin: cloudTarget(process.env).origin, makeClient: ({ store, onState }) => createCloudAccountClient({ store, onState, platform: process.platform, deviceName: os.hostname().slice(0, 100) || nativeT("native.accounts.myComputer"), appVersion: app.getVersion(), origin: cloudTarget(process.env).origin, openBrowser: url => shell.openExternal(url) }), saved: () => environmentsState, persist: persistEnvironments, session: () => session.defaultSession, mine: () => myCloud(), leaveWindow: () => (mainWindow && !mainWindow.isDestroyed() && !senderIsLocal({ sender: mainWindow.webContents }) ? navigateMainWindow(rendererOrigin()) : null), rows: () => railList(), holding: () => oneHome.holding(), letGo: id => { homeWindow.accountLeaving(); homePlaces.remember(null); computerSharing?.leaveAccount(id); }, lendingDone: () => computerSharing?.goodbyesDone(), settled: () => showHome(), forgetLending: env => sharingController().forget(env), tell: () => { accounts.tell(); railChanged(); }, log: slog }); const accounts = installAccounts({ ipcMain, ownPage: event => chromeRail.owns(event) || cloudPageAsking(event) === "local", placePage: event => cloudPageAsking(event) !== null || ownCloudPage(event) !== null || homeWindow.homePage(event) || (Boolean(ownHome?.home()) && activeEnvironment(environmentsState)?.origin === ownHome.home().origin && workspaceSenderAllowed(event, mainWindow?.webContents, environmentsState, rendererOrigin())), account: () => (app.isPackaged && !desktopRemoteAccess ? cloudAccount : null), client: ensureCloudAccount, ring: accountRing, t: nativeT, holdSheet: open => chromeRail.holdOpen(open), tellSheet: () => chromeRail.send("accounts:open-sheet"), tell: () => { for (const page of accountPages) page()?.send("accounts:changed"); } });
+ const rail = installCloudRail({ t: nativeT, ipcMain, clipboard, openCloud: openOwnCloud, switchAccount: id => accountRing().switchTo(id), account: () => (app.isPackaged && !desktopRemoteAccess ? cloudAccount : null),
+@@ -2789,12 +2793,14 @@
+ });
+ 
+ app.whenReady().then(async () => { launchRecord.mark("ready");
+-  await evictStartupCacheOnce({
++  // OpenBot: lo primero de todo, sin esperar a nada: la ventana con la pantalla de carga y la web remota.
++  environmentsState = environmentsStore.read(); openBotInicio.start();
++  void evictStartupCacheOnce({
+     userData: app.getPath("userData"),
+     currentVersion: app.getVersion(),
+     clearCache: () => session.defaultSession.clearCache(),
+     log: slog,
+-  });
++  }).catch((error) => slog(`cache eviction: ${error?.message ?? error}`));
+   if (process.platform === "win32" || process.platform === "linux") {
+     try {
+       const tray = createSystemTray({ Tray, Menu, nativeImage, iconPath: APP_ICON, t: nativeT,
+@@ -2815,7 +2821,7 @@
+     onShow: (win) => desktopTray?.windowShown(win),
+     onFinished: () => { startupScreen = null; }, onReveal: via => launchAnalytics.stage("window_shown", { reason: via }),
+   });
+-  bootHeadStart.start(); await startupScreen?.ready;
++  await startupScreen?.ready;
+   if (desktopShutdownStarted) return;
+   session.defaultSession.on("will-download", (_event, item) => {
+     if (mediaDownloads.claim(item)) return;
+@@ -2823,7 +2829,6 @@
+     revealDownloadWhenDone(item, (filePath) => shell.showItemInFolder(filePath));
+   });
+   // Registry before lease: the lease and the child's OMB_DATA_DIR both follow a named environment.
+-  environmentsState = environmentsStore.read();
+   let bootDataDir = desktopDataDir();
+   if (app.isPackaged) {
+     const boot = bootEnvironmentDir(environmentsState, desktopDataDir());
+@@ -2864,18 +2869,12 @@
+       slog(`orphaned AssemblyAI key not removed: ${error?.message ?? error}`);
+     }
+   }
+-  if (app.isPackaged) {
+-    await secureComposioConfig();
+-    await secureWorkspaceConfig();
+-  }
+   // From here on every credential writer must go through this serialized state.
+   secureCredentialState = createSecureCredentialState(secureCredentials, saveSecureCredentials, {
+     writable: !credentialStoreUnavailable,
+   });
+   secureCredentials = secureCredentialState.read();
+-  if (app.isPackaged) await ensurePhoneSecretIdentity();
+   companionE2E = createDesktopCompanionE2E({ isPackaged: app.isPackaged, appVersion: app.getVersion(), readCredentials: () => secureCredentialState?.read() ?? secureCredentials, updateCredentials: updateSecureCredentialDocument, powerMonitor, log: slog, onState: phoneLinkFact.observe });
+-  void companionE2E.start();
+   desktopRemoteAccess = desktopCompanionAccess(secureCredentials);
+   const hostedAccount = null;
+   // Display capture needs a one-shot renderer intent from the same frame/origin, no audio, and a user gesture.
+@@ -2995,7 +2994,7 @@
+     cloudAccountRestoring = true;
+     cloudAccountStarted = ensureCloudAccount().start().catch(() => {}).then(() => accountRing()?.start()).finally(() => { cloudAccountRestoring = false; });
+   }
+-  void cloudAccountStarted.then(() => { cloudSignInRestored = true; void oneHome.kick(); void homeWindow.refresh(); }); void ownHome?.kick();
++  cloudSignInRestored = true;
+   if (companionStartsAtLaunch({ remoteClient: Boolean(desktopRemoteAccess), serverReady })) {
+     // Retries stop once the person turns the phone off, starts it by hand or quits.
+     const wanted = () => !desktopShutdownStarted && companionEnabledAtRest() && !companionRunning();
+@@ -3017,18 +3016,13 @@
+   session.defaultSession.setPermissionRequestHandler(appPermissions.request);
+   session.defaultSession.setPermissionCheckHandler(appPermissions.check);
+   // Maintainer grants never start while computer sharing is off; Cloud lending waits for a verified sign-in.
+-  void refreshSharedComputersAllowed().then((allowed) => {
++  if (false) void refreshSharedComputersAllowed().then((allowed) => {
+     sharingController().start({ maintainer: allowed });
+     cloudSync.start();
+     void cloudAccountStarted.then(() => computerSharing?.cloudChanged());
+   });
+-  let restoredOrganizationEntry = false;
+-  await workspaceMenuAction(async () => { restoredOrganizationEntry = await organizationEntry.restore(); });
+   organizationEntryReady = true;
+   // A cold-start action owns its first navigation; a default load started first would be aborted by it.
+-  const deliveredOrganizationEntry = await deliverOrganizationEntry();
+-  const deliveredCloudEntry = await cloudEntry.ready();
+-  if (!hiddenStart && !restoredOrganizationEntry && !deliveredOrganizationEntry && !deliveredCloudEntry) openBotInicio.start(); void cloudAccountRestored().then(() => teamLinks.ready()); togetherBackground.start();
+   // Reconcile incomplete setup and resume interrupted sign-out only once the local app is usable.
+   if (hostedAccount) void hostedAccount.restore().catch(() => {});
+   // Registering from an unreadable store would mint a second installation identity.
