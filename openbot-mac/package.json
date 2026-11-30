@@ -1,0 +1,19 @@
+{
+  "name": "openbot-mac",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Herramientas para construir la ventana de OpenBot en el Mac (carcasa de OpenMausBot con parches).",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "descargar": "node scripts/descargar.mjs",
+    "parchear": "node scripts/parchear.mjs",
+    "construir": "node scripts/construir.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "electron": "43.5.0",
+    "electron-builder": "26.15.3"
+  }
+}
